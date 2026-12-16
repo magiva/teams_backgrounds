@@ -41,6 +41,7 @@ Sources:
 
 - Tauri 2 desktop app with a strict TypeScript/Vite frontend and Rust backend.
 - The footer links to the user's Buy Me a Coffee page and uses Tauri's opener plugin to open it in the system browser.
+- The window sizes to its content, stays within the current monitor's work area, and scrolls when the content exceeds the available display space.
 - Tagged Windows releases use a GitHub Actions workflow to build a draft NSIS release for review before publication; installed copies update by running a published installer, not via a silent in-app updater.
 - Frontend: `index.html`, `src/main.ts`, and `src/styles.css`.
 - Backend: `src-tauri/src/lib.rs`.

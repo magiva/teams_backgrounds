@@ -3,5 +3,13 @@
   "identifier": "default",
   "description": "Default capability for Teams Backgrounds",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "opener:allow-open-url"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-center",
+    "core:window:allow-current-monitor",
+    "core:window:allow-set-size",
+    "dialog:allow-open",
+    "opener:allow-default-urls",
+    "opener:allow-open-url"
+  ]
 }

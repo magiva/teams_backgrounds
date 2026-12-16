@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { currentMonitor, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./styles.css";
@@ -51,12 +52,68 @@ const progressTrack = document.querySelector<HTMLDivElement>("#progress-track")!
 const progressFill = document.querySelector<HTMLDivElement>("#progress-fill")!;
 const ffmpegLog = document.querySelector<HTMLPreElement>("#ffmpeg-log")!;
 const supportLink = document.querySelector<HTMLAnchorElement>("#support-link")!;
+const appShell = document.querySelector<HTMLElement>(".app-shell")!;
+const appWindow = getCurrentWindow();
 
 let selectedVideo: string | null = null;
 let sourceMode: "local" | "url" = "local";
 let currentStatus: AppStatus | null = null;
 let isInstalling = false;
 let diagnosticLines: string[] = [];
+let windowFitFrame: number | null = null;
+let isFittingWindow = false;
+let shouldRefitWindow = false;
+
+function scheduleWindowFit() {
+  if (windowFitFrame !== null) return;
+  windowFitFrame = requestAnimationFrame(() => {
+    windowFitFrame = null;
+    void fitWindowToContent();
+  });
+}
+
+async function fitWindowToContent() {
+  if (isFittingWindow) {
+    shouldRefitWindow = true;
+    return;
+  }
+  isFittingWindow = true;
+  try {
+    const monitor = await currentMonitor();
+    const workArea = monitor?.workArea.size.toLogical(monitor.scaleFactor);
+    const availableWidth = Math.max(
+      1,
+      Math.floor((workArea?.width ?? window.screen.availWidth) - 32),
+    );
+    const availableHeight = Math.max(
+      1,
+      Math.floor((workArea?.height ?? window.screen.availHeight) - 56),
+    );
+    const horizontalGutter = window.innerWidth <= 640 ? 28 : 48;
+    const width = Math.min(
+      Math.ceil(appShell.getBoundingClientRect().width + horizontalGutter),
+      availableWidth,
+    );
+    const height = Math.min(
+      Math.ceil(document.documentElement.scrollHeight),
+      availableHeight,
+    );
+    const scaleFactor = monitor?.scaleFactor ?? window.devicePixelRatio;
+    const currentSize = (await appWindow.innerSize()).toLogical(scaleFactor);
+    if (Math.abs(currentSize.width - width) > 1 || Math.abs(currentSize.height - height) > 1) {
+      await appWindow.setSize(new LogicalSize(width, height));
+      await appWindow.center();
+    }
+  } catch (error) {
+    showMessage(`Couldn't resize the window to fit its content: ${String(error)}`, true);
+  } finally {
+    isFittingWindow = false;
+    if (shouldRefitWindow) {
+      shouldRefitWindow = false;
+      scheduleWindowFit();
+    }
+  }
+}
 
 function resetProgress() {
   diagnosticLines = [];
@@ -281,5 +338,11 @@ void listen<ConversionProgress>("conversion-progress", ({ payload }) => {
 }).catch((error: unknown) => {
   showMessage(`Couldn't receive conversion progress: ${String(error)}`, true);
 });
+
+const appShellObserver = new ResizeObserver(scheduleWindowFit);
+appShellObserver.observe(appShell);
+window.addEventListener("load", scheduleWindowFit, { once: true });
+void document.fonts.ready.then(scheduleWindowFit);
+scheduleWindowFit();
 
 void loadStatus();

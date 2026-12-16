@@ -35,6 +35,8 @@ npm run tauri dev
 
 Choose a local video or paste a video page URL supported by yt-dlp, then choose **Convert & install**. Only use URLs when you have permission to download their content. The bundled yt-dlp downloads a single video to a temporary folder, and the app removes that folder after processing. Both tools run as hidden background processes; the app displays download/conversion progress and shows yt-dlp and FFmpeg warnings and errors in the window. The output MP4 uses the local filename or downloaded title and is saved directly to the Teams background folder. If a file with the same name already exists, it is backed up first. The app ships with pinned Windows x64 FFmpeg 9.1 LGPL shared and yt-dlp builds; users do not need to install either tool or add them to `PATH`. Local files stay on this computer; URL downloads are retrieved directly by yt-dlp.
 
+The window sizes itself to the content and centers on the current display. If the full content cannot fit in that display's usable area, the window is capped to the available space and the content remains scrollable.
+
 The app first tries NVIDIA NVENC (`h264_nvenc`) for faster H.264 encoding, then falls back to Windows Media Foundation (`h264_mf`) if NVENC is unavailable or fails. The bundled FFmpeg does not use GPL-only `libx264`. Output is an MP4 with `yuv420p` pixel format, no audio, a 30 fps frame rate, and a 1920x1080 canvas. The source aspect ratio is preserved and any unused canvas area is padded, so the video fits without cropping.
 
 An existing file with the same name is backed up to:

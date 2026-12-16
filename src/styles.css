@@ -16,8 +16,6 @@
 }
 
 body {
-  min-width: 360px;
-  min-height: 100vh;
   margin: 0;
   background:
     radial-gradient(ellipse at 82% 5%, rgb(213 210 246 / 30%), transparent 29rem),
@@ -519,27 +517,72 @@ select {
 }
 
 footer {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
   padding: 16px 0 0;
   color: #929089;
   font-size: 9px;
-  text-align: center;
 }
 
 footer p {
   margin: 0;
+  text-align: left;
 }
 
-footer a {
-  color: var(--violet);
-  font-weight: 650;
+.support-callout {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  justify-self: end;
+  color: #77746e;
+  font-size: 10px;
+}
+
+.coffee-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid #e2b930;
+  border-radius: 999px;
+  color: #332813;
+  background: linear-gradient(135deg, #ffe58a, #ffc83d);
+  box-shadow: 0 3px 0 #d4a51e, 0 6px 15px rgb(179 129 17 / 17%);
+  font-size: 10px;
+  font-weight: 750;
   text-decoration: none;
+  transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease;
 }
 
-footer a:hover {
-  text-decoration: underline;
+.coffee-button:hover {
+  transform: translateY(-2px);
+  filter: saturate(1.08);
+  box-shadow: 0 5px 0 #d4a51e, 0 9px 20px rgb(179 129 17 / 22%);
+}
+
+.coffee-button:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #d4a51e, 0 3px 9px rgb(179 129 17 / 17%);
+}
+
+.coffee-button:focus-visible {
+  outline: 3px solid rgb(91 82 187 / 45%);
+  outline-offset: 3px;
+}
+
+.coffee-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.coffee-arrow {
+  width: 13px;
+  height: 13px;
+  opacity: 0.72;
 }
 
 .sr-only {
@@ -569,6 +612,15 @@ footer a:hover {
 
   .workspace {
     padding: 13px;
+  }
+
+  footer {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .support-callout {
+    justify-self: end;
   }
 
   .install-row {

@@ -15,8 +15,7 @@
         "title": "Teams Backgrounds",
         "width": 900,
         "height": 760,
-        "minWidth": 620,
-        "minHeight": 620
+        "center": true
       }
     ],
     "security": {
