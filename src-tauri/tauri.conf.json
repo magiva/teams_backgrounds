@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Teams Backgrounds",
+  "version": "0.1.0",
+  "identifier": "com.marks.teamsbackgrounds",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Teams Backgrounds",
+        "width": 900,
+        "height": 760,
+        "minWidth": 620,
+        "minHeight": 620
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: data:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "ffmpeg/ffmpeg.exe": "ffmpeg/ffmpeg.exe",
+      "ffmpeg/*.dll": "ffmpeg/",
+      "ffmpeg/LICENSE.txt": "ffmpeg/LICENSE.txt",
+      "yt-dlp/yt-dlp.exe": "yt-dlp/yt-dlp.exe",
+      "yt-dlp/LICENSE": "yt-dlp/LICENSE",
+      "yt-dlp/THIRD_PARTY_LICENSES.txt": "yt-dlp/THIRD_PARTY_LICENSES.txt"
+    }
+  }
+}

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f4f1" />
+    <title>Teams Backgrounds</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Teams Backgrounds home">
+          <span class="brand-mark" aria-hidden="true">T</span>
+          <span>Teams <span class="brand-light">Backgrounds</span></span>
+        </a>
+        <span class="desktop-tag">WINDOWS DESKTOP</span>
+      </header>
+
+      <section class="intro">
+        <p class="eyebrow">YOUR VIDEO, YOUR SCENE</p>
+        <h1>Give your background<br />a little <span>motion.</span></h1>
+        <p class="intro-copy">Convert a video and add it to Teams as a background.</p>
+      </section>
+
+      <section class="notice" aria-label="Important compatibility note">
+        <span class="notice-icon" aria-hidden="true">!</span>
+        <p><strong>Unofficial Teams workaround.</strong> Microsoft documents custom backgrounds as still images (.JPG, .PNG or .BMP), not video. Adding an MP4 to Teams' local background folder is undocumented and may stop working after a Teams update.</p>
+      </section>
+
+      <section class="workspace" aria-label="Convert and install a background">
+        <div class="steps">
+          <section class="step-card">
+            <div class="step-heading">
+              <span class="step-number">01</span>
+              <div>
+                <h2>Choose a video source</h2>
+                <p>Use a video file or a link supported by yt-dlp.</p>
+              </div>
+            </div>
+            <div class="source-tabs" role="group" aria-label="Video source type">
+              <button id="local-source-tab" class="source-tab active" type="button" aria-pressed="true">Local file</button>
+              <button id="url-source-tab" class="source-tab" type="button" aria-pressed="false">Video URL</button>
+            </div>
+            <div id="local-source">
+              <button id="choose-video" class="button button-secondary" type="button">
+                <svg class="video-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <rect x="2.5" y="4" width="15" height="12" rx="2" stroke="currentColor" stroke-width="1.5" />
+                  <path d="M7.5 4v12M12.5 4v12M3 8h4.5M12.5 8H17M3 12h4.5M12.5 12H17" stroke="currentColor" stroke-width="1.2" />
+                </svg>
+                Browse videos
+              </button>
+              <p id="selected-video" class="file-label">No video selected</p>
+            </div>
+            <div id="url-source" hidden>
+              <label class="sr-only" for="video-url">Public video page URL</label>
+              <input id="video-url" class="url-input" type="url" inputmode="url" placeholder="https://…" autocomplete="url" />
+              <p class="file-label">yt-dlp downloads one video. Only use sources you have permission to download.</p>
+            </div>
+            <p class="file-label">Teams filename: <span id="output-filename">—</span></p>
+            <p class="file-label">Fitted to 16:9 without cropping.</p>
+          </section>
+        </div>
+
+        <div class="install-row">
+          <div class="safety-note">
+            <span class="safety-check" aria-hidden="true">✓</span>
+            <span>Existing files with the same name are backed up before replacement.</span>
+          </div>
+          <button id="convert-install" class="button button-primary" type="button" disabled>
+            Convert &amp; install <span aria-hidden="true">→</span>
+          </button>
+        </div>
+
+        <div id="result-message" class="result-message" role="status" aria-live="polite" hidden></div>
+        <section id="progress-panel" class="progress-panel" aria-live="polite" hidden>
+          <div class="progress-heading">
+            <span id="progress-label">Preparing video…</span>
+            <span id="progress-value"></span>
+          </div>
+          <div
+            id="progress-track"
+            class="progress-track"
+            role="progressbar"
+            aria-label="Video conversion progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+          <pre id="ffmpeg-log" class="ffmpeg-log" role="log" aria-label="yt-dlp and FFmpeg warnings and errors" hidden></pre>
+        </section>
+      </section>
+
+      <section class="system-card" aria-label="System checks">
+        <div class="system-heading">
+          <div>
+            <h2>Ready check</h2>
+            <p>Teams folder and bundled tool status</p>
+          </div>
+          <button id="refresh-status" class="text-button" type="button">Refresh</button>
+        </div>
+        <div class="system-grid">
+          <div class="system-item">
+            <span id="teams-dot" class="status-dot" aria-hidden="true"></span>
+            <div>
+              <strong id="teams-status">Checking Teams folder…</strong>
+              <p id="teams-path"></p>
+            </div>
+          </div>
+          <div class="system-item">
+            <span id="ffmpeg-dot" class="status-dot" aria-hidden="true"></span>
+            <div>
+              <strong id="ffmpeg-status">Checking FFmpeg…</strong>
+              <p id="ffmpeg-detail"></p>
+            </div>
+          </div>
+          <div class="system-item">
+            <span id="ytdlp-dot" class="status-dot" aria-hidden="true"></span>
+            <div>
+              <strong id="ytdlp-status">Checking yt-dlp…</strong>
+              <p id="ytdlp-detail"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <p>Conversion uses bundled tools locally. Downloaded videos and backups stay on this computer.</p>
+        <a id="support-link" href="https://buymeacoffee.com/magiva">Buy me a coffee</a>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,922 @@
+use serde::Serialize;
+use std::{
+    env, fs,
+    io::{BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Emitter, Manager};
+use url::Url;
+
+const TEAMS_BACKGROUND_RELATIVE_PATH: &[&str] = &[
+    "Packages",
+    "MSTeams_8wekyb3d8bbwe",
+    "LocalCache",
+    "Microsoft",
+    "MSTeams",
+    "Backgrounds",
+];
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppStatus {
+    background_folder: String,
+    folder_exists: bool,
+    ffmpeg_available: bool,
+    ffmpeg_version: Option<String>,
+    yt_dlp_available: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallResult {
+    target_path: String,
+    backup_path: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConversionProgress {
+    phase: String,
+    percent: Option<f64>,
+    message: String,
+    diagnostic: Option<String>,
+}
+
+fn emit_conversion_progress(app: &AppHandle, progress: ConversionProgress) {
+    if let Err(error) = app.emit("conversion-progress", progress) {
+        eprintln!("Could not report conversion progress to the app: {error}");
+    }
+}
+
+fn background_folder() -> Result<PathBuf, String> {
+    let local_app_data =
+        env::var_os("LOCALAPPDATA").ok_or("Windows LOCALAPPDATA is not available.")?;
+    let mut path = PathBuf::from(local_app_data);
+    for component in TEAMS_BACKGROUND_RELATIVE_PATH {
+        path.push(component);
+    }
+    Ok(path)
+}
+
+fn bundled_ffmpeg_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    let resource_path = app
+        .path()
+        .resource_dir()
+        .map_err(|error| format!("Could not locate application resources: {error}"))?
+        .join("ffmpeg")
+        .join("ffmpeg.exe");
+    if resource_path.is_file() {
+        return Ok(Some(resource_path));
+    }
+
+    #[cfg(debug_assertions)]
+    {
+        let development_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("ffmpeg")
+            .join("ffmpeg.exe");
+        if development_path.is_file() {
+            return Ok(Some(development_path));
+        }
+    }
+
+    Ok(None)
+}
+
+fn bundled_yt_dlp_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    let resource_path = app
+        .path()
+        .resource_dir()
+        .map_err(|error| format!("Could not locate application resources: {error}"))?
+        .join("yt-dlp")
+        .join("yt-dlp.exe");
+    if resource_path.is_file() {
+        return Ok(Some(resource_path));
+    }
+
+    #[cfg(debug_assertions)]
+    {
+        let development_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("yt-dlp")
+            .join("yt-dlp.exe");
+        if development_path.is_file() {
+            return Ok(Some(development_path));
+        }
+    }
+
+    Ok(None)
+}
+
+fn hide_console_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+fn ffmpeg_version(ffmpeg_path: Option<&Path>) -> Result<Option<String>, String> {
+    let Some(ffmpeg_path) = ffmpeg_path else {
+        return Ok(None);
+    };
+
+    let mut command = Command::new(ffmpeg_path);
+    command.arg("-version");
+    hide_console_window(&mut command);
+    match command.output() {
+        Ok(output) if output.status.success() => {
+            let first_line = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .next()
+                .unwrap_or("FFmpeg is installed.")
+                .to_string();
+            Ok(Some(first_line))
+        }
+        Ok(_) => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Could not run FFmpeg: {error}")),
+    }
+}
+
+#[tauri::command]
+fn get_app_status(app: AppHandle) -> Result<AppStatus, String> {
+    let folder = background_folder()?;
+    let folder_exists = folder.is_dir();
+
+    let ffmpeg_path = bundled_ffmpeg_path(&app)?;
+    let version = ffmpeg_version(ffmpeg_path.as_deref())?;
+    let yt_dlp_available = bundled_yt_dlp_path(&app)?.is_some();
+    Ok(AppStatus {
+        background_folder: folder.to_string_lossy().into_owned(),
+        folder_exists,
+        ffmpeg_available: version.is_some(),
+        ffmpeg_version: version,
+        yt_dlp_available,
+    })
+}
+
+fn uploaded_output_filename(source: &Path) -> Result<String, String> {
+    let stem = source
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or("Could not determine the selected video's filename.")?;
+    Ok(format!("{stem}.mp4"))
+}
+
+fn unique_backup_path(folder: &Path, filename: &str, timestamp: u128) -> PathBuf {
+    let backups = folder.join("Backups");
+    let source = Path::new(filename);
+    let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = source.extension().unwrap_or_default().to_string_lossy();
+    let base_name = format!("{stem}.{timestamp}.backup.{extension}");
+    let mut candidate = backups.join(&base_name);
+    let mut suffix = 1u32;
+    while candidate.exists() {
+        candidate = backups.join(format!("{stem}.{timestamp}.{suffix}.backup.{extension}"));
+        suffix += 1;
+    }
+    candidate
+}
+
+fn parse_timestamp_ms(value: &str) -> Option<u64> {
+    let mut parts = value.split(':');
+    let hours = parts.next()?.parse::<u64>().ok()?;
+    let minutes = parts.next()?.parse::<u64>().ok()?;
+    let seconds = parts.next()?.parse::<f64>().ok()?;
+    if parts.next().is_some()
+        || minutes >= 60
+        || !seconds.is_finite()
+        || !(0.0..60.0).contains(&seconds)
+    {
+        return None;
+    }
+    Some((hours * 3600 + minutes * 60) * 1000 + (seconds * 1000.0) as u64)
+}
+
+fn ffmpeg_progress_percent(out_time_ms: u64, duration_ms: u64) -> f64 {
+    ((out_time_ms as f64 / duration_ms as f64) * 100.0).clamp(0.0, 100.0)
+}
+
+fn append_diagnostic(diagnostics: &mut Vec<String>, line: &str) {
+    if diagnostics.len() == 16 {
+        diagnostics.remove(0);
+    }
+    diagnostics.push(line.to_string());
+}
+
+fn format_diagnostics(diagnostics: &[String]) -> String {
+    if diagnostics.is_empty() {
+        "The tool exited without diagnostic output.".to_string()
+    } else {
+        diagnostics.join("\n").chars().take(1400).collect()
+    }
+}
+
+fn emit_tool_diagnostic(app: &AppHandle, tool: &str, line: String) {
+    emit_conversion_progress(
+        app,
+        ConversionProgress {
+            phase: "diagnostic".to_string(),
+            percent: None,
+            message: format!("{tool} reported a warning or error."),
+            diagnostic: Some(format!("[{tool}] {line}")),
+        },
+    );
+}
+
+fn collect_tool_diagnostics(
+    app: AppHandle,
+    stderr: impl Read + Send + 'static,
+    tool: &'static str,
+    duration_ms: Option<Arc<AtomicU64>>,
+) -> thread::JoinHandle<Result<Vec<String>, String>> {
+    thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        let mut diagnostics = Vec::new();
+        for line in reader.lines() {
+            let line =
+                line.map_err(|error| format!("Could not read {tool} diagnostics: {error}"))?;
+            if let Some(duration_ms) = duration_ms.as_ref() {
+                if let Some(duration) = line
+                    .split("Duration: ")
+                    .nth(1)
+                    .and_then(|value| value.split(',').next())
+                    .and_then(parse_timestamp_ms)
+                {
+                    duration_ms.store(duration, Ordering::Relaxed);
+                }
+            }
+            if line.trim().is_empty()
+                || !(line.contains("[warning]")
+                    || line.contains("[error]")
+                    || line.contains("Error")
+                    || line.contains("error")
+                    || line.contains("Invalid")
+                    || line.contains("failed")
+                    || line.contains("Failed"))
+            {
+                continue;
+            }
+            let diagnostic = format!("[{tool}] {line}");
+            append_diagnostic(&mut diagnostics, &diagnostic);
+            emit_tool_diagnostic(&app, tool, line);
+        }
+        Ok(diagnostics)
+    })
+}
+
+fn report_ffmpeg_progress(
+    app: AppHandle,
+    stdout: impl Read + Send + 'static,
+    duration_ms: Arc<AtomicU64>,
+) -> thread::JoinHandle<Result<(), String>> {
+    thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        let mut out_time_ms = 0;
+        for line in reader.lines() {
+            let line = line.map_err(|error| format!("Could not read FFmpeg progress: {error}"))?;
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            if key == "out_time_us" || key == "out_time_ms" {
+                if let Ok(time) = value.parse::<u64>() {
+                    out_time_ms = time / 1000;
+                }
+            } else if key == "out_time" {
+                if let Some(time) = parse_timestamp_ms(value) {
+                    out_time_ms = time;
+                }
+            } else if key == "progress" {
+                let duration = duration_ms.load(Ordering::Relaxed);
+                let percent = if duration == 0 {
+                    None
+                } else {
+                    Some(ffmpeg_progress_percent(out_time_ms, duration))
+                };
+                let message = percent
+                    .map(|value| format!("Converting video — {value:.0}%"))
+                    .unwrap_or_else(|| "Converting video…".to_string());
+                emit_conversion_progress(
+                    &app,
+                    ConversionProgress {
+                        phase: if value == "end" {
+                            "saving".to_string()
+                        } else {
+                            "converting".to_string()
+                        },
+                        percent: if value == "end" { Some(100.0) } else { percent },
+                        message,
+                        diagnostic: None,
+                    },
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+fn create_hidden_ffmpeg(
+    ffmpeg_path: &Path,
+    source: &Path,
+    destination: &Path,
+    encoder: &str,
+) -> Command {
+    let mut command = Command::new(ffmpeg_path);
+    command
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "info",
+            "-nostats",
+            "-progress",
+            "pipe:1",
+            "-y",
+            "-i",
+        ])
+        .arg(source)
+        .args([
+            "-map",
+            "0:v:0",
+            "-vf",
+            "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+            "-an",
+            "-c:v",
+            encoder,
+        ]);
+    if encoder == "h264_nvenc" {
+        command.args(["-preset", "p1"]);
+    }
+    command
+        .args([
+            "-b:v",
+            "8M",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+        ])
+        .arg(destination)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    hide_console_window(&mut command);
+    command
+}
+
+fn run_ffmpeg_with_encoder(
+    app: &AppHandle,
+    ffmpeg_path: &Path,
+    source: &Path,
+    destination: &Path,
+    encoder: &str,
+) -> Result<(), String> {
+    emit_conversion_progress(
+        app,
+        ConversionProgress {
+            phase: "starting".to_string(),
+            percent: None,
+            message: if encoder == "h264_nvenc" {
+                "Starting NVIDIA hardware encoding…".to_string()
+            } else {
+                "Starting Windows hardware encoding…".to_string()
+            },
+            diagnostic: None,
+        },
+    );
+    let mut child = create_hidden_ffmpeg(ffmpeg_path, source, destination, encoder)
+        .spawn()
+        .map_err(|error| format!("Could not start the bundled FFmpeg executable: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("Could not capture FFmpeg progress output.")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("Could not capture FFmpeg diagnostic output.")?;
+    let duration_ms = Arc::new(AtomicU64::new(0));
+    let diagnostics_reader = collect_tool_diagnostics(
+        app.clone(),
+        stderr,
+        "FFmpeg",
+        Some(Arc::clone(&duration_ms)),
+    );
+    let progress_reader = report_ffmpeg_progress(app.clone(), stdout, duration_ms);
+    let status = child
+        .wait()
+        .map_err(|error| format!("Could not wait for FFmpeg to finish: {error}"))?;
+    let diagnostics = diagnostics_reader
+        .join()
+        .map_err(|_| "The FFmpeg diagnostic reader stopped unexpectedly.".to_string())??;
+    progress_reader
+        .join()
+        .map_err(|_| "The FFmpeg progress reader stopped unexpectedly.".to_string())??;
+
+    if !status.success() {
+        return Err(format!(
+            "FFmpeg using {encoder} failed (exit code {}).\n{}",
+            status.code().unwrap_or(-1),
+            format_diagnostics(&diagnostics)
+        ));
+    }
+    Ok(())
+}
+
+fn run_ffmpeg(
+    app: &AppHandle,
+    ffmpeg_path: &Path,
+    source: &Path,
+    destination: &Path,
+) -> Result<(), String> {
+    match run_ffmpeg_with_encoder(app, ffmpeg_path, source, destination, "h264_nvenc") {
+        Ok(()) => Ok(()),
+        Err(nvenc_error) => {
+            remove_temp_file(destination).map_err(|error| {
+                format!("{nvenc_error}\nCould not clean up the failed NVENC output: {error}")
+            })?;
+            emit_conversion_progress(
+                app,
+                ConversionProgress {
+                    phase: "fallback".to_string(),
+                    percent: None,
+                    message: "NVIDIA encoding is unavailable; trying the Windows encoder…"
+                        .to_string(),
+                    diagnostic: None,
+                },
+            );
+            run_ffmpeg_with_encoder(app, ffmpeg_path, source, destination, "h264_mf").map_err(
+                |fallback_error| {
+                    format!(
+                        "{nvenc_error}\nMedia Foundation fallback also failed:\n{fallback_error}"
+                    )
+                },
+            )
+        }
+    }
+}
+
+fn remove_temp_file(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!(
+            "Could not remove temporary output {}: {error}",
+            path.display()
+        )),
+    }
+}
+
+fn remove_temp_dir(path: &Path) -> Result<(), String> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!(
+            "Could not remove temporary download folder {}: {error}",
+            path.display()
+        )),
+    }
+}
+
+fn validate_video_url(value: &str) -> Result<Url, String> {
+    let url = Url::parse(value).map_err(|error| format!("The video URL is invalid: {error}"))?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(
+            "Use a valid HTTP or HTTPS video URL without embedded credentials.".to_string(),
+        );
+    }
+    Ok(url)
+}
+
+fn create_download_dir() -> Result<PathBuf, String> {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is before the Unix epoch: {error}"))?
+        .as_nanos();
+    let directory = env::temp_dir().join(format!(
+        "teams-backgrounds-download-{}-{timestamp}",
+        std::process::id()
+    ));
+    fs::create_dir(&directory).map_err(|error| {
+        format!(
+            "Could not create temporary download folder {}: {error}",
+            directory.display()
+        )
+    })?;
+    Ok(directory)
+}
+
+fn parse_yt_dlp_progress(line: &str) -> Option<(f64, String)> {
+    let fields = line.strip_prefix("__TEAMS_BG_PROGRESS__")?;
+    let mut fields = fields.splitn(3, '|');
+    let percent = fields.next()?.trim().parse::<f64>().ok()?;
+    if !percent.is_finite() {
+        return None;
+    }
+    let speed = fields.next().unwrap_or("").trim();
+    let eta = fields.next().unwrap_or("").trim();
+    let detail = [speed, eta]
+        .into_iter()
+        .filter(|value| !value.is_empty() && *value != "NA")
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let message = if detail.is_empty() {
+        format!("Downloading video — {percent:.0}%")
+    } else {
+        format!("Downloading video — {percent:.0}% ({detail})")
+    };
+    Some((percent.clamp(0.0, 100.0), message))
+}
+
+fn read_yt_dlp_diagnostics(
+    app: AppHandle,
+    stderr: impl Read + Send + 'static,
+) -> thread::JoinHandle<Result<Vec<String>, String>> {
+    thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        let mut diagnostics = Vec::new();
+        for line in reader.lines() {
+            let line = line.map_err(|error| format!("Could not read yt-dlp output: {error}"))?;
+            if let Some((percent, message)) = parse_yt_dlp_progress(&line) {
+                emit_conversion_progress(
+                    &app,
+                    ConversionProgress {
+                        phase: "downloading".to_string(),
+                        percent: Some(percent),
+                        message,
+                        diagnostic: None,
+                    },
+                );
+                continue;
+            }
+            let lower = line.to_ascii_lowercase();
+            if lower.contains("warning") || lower.contains("error") {
+                append_diagnostic(&mut diagnostics, &line);
+                emit_tool_diagnostic(&app, "yt-dlp", line.clone());
+            }
+        }
+        Ok(diagnostics)
+    })
+}
+
+fn download_video(
+    app: &AppHandle,
+    yt_dlp_path: &Path,
+    ffmpeg_path: &Path,
+    url: &Url,
+) -> Result<(PathBuf, PathBuf), String> {
+    let directory = create_download_dir()?;
+    let result = (|| {
+        let mut command = Command::new(yt_dlp_path);
+        command
+            .args([
+                "--ignore-config",
+                "--no-playlist",
+                "--no-simulate",
+                "--newline",
+                "--progress-template",
+                "download:__TEAMS_BG_PROGRESS__%(progress._percent)s|%(progress._speed_str)s|%(progress._eta_str)s",
+                "--ffmpeg-location",
+            ])
+            .arg(ffmpeg_path)
+            .arg("--paths")
+            .arg(&directory)
+            .args([
+                "-o",
+                "%(title).180B [%(id)s].%(ext)s",
+                "--print",
+                "after_move:__TEAMS_BG_FILE__%(filepath)s",
+            ])
+            .arg(url.as_str())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        hide_console_window(&mut command);
+        let mut child = command
+            .spawn()
+            .map_err(|error| format!("Could not start the bundled yt-dlp executable: {error}"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or("Could not capture yt-dlp's output filename.")?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or("Could not capture yt-dlp diagnostic output.")?;
+        let output_reader = thread::spawn(move || {
+            BufReader::new(stdout)
+                .lines()
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("Could not read yt-dlp's output filename: {error}"))
+        });
+        let diagnostics_reader = read_yt_dlp_diagnostics(app.clone(), stderr);
+        let status = child
+            .wait()
+            .map_err(|error| format!("Could not wait for yt-dlp to finish: {error}"))?;
+        let output_lines = output_reader
+            .join()
+            .map_err(|_| "The yt-dlp output reader stopped unexpectedly.".to_string())??;
+        let diagnostics = diagnostics_reader
+            .join()
+            .map_err(|_| "The yt-dlp diagnostic reader stopped unexpectedly.".to_string())??;
+        if !status.success() {
+            return Err(format!(
+                "yt-dlp failed (exit code {}).\n{}",
+                status.code().unwrap_or(-1),
+                format_diagnostics(&diagnostics)
+            ));
+        }
+        let file_path = output_lines
+            .iter()
+            .find_map(|line| line.strip_prefix("__TEAMS_BG_FILE__"))
+            .map(PathBuf::from)
+            .ok_or("yt-dlp completed without reporting the downloaded video path.")?;
+        if !file_path.is_file() {
+            return Err(format!(
+                "yt-dlp reported a downloaded file that does not exist: {}",
+                file_path.display()
+            ));
+        }
+        Ok(file_path)
+    })();
+
+    match result {
+        Ok(file_path) => Ok((file_path, directory)),
+        Err(error) => match remove_temp_dir(&directory) {
+            Ok(()) => Err(error),
+            Err(cleanup_error) => Err(format!("{error}\n{cleanup_error}")),
+        },
+    }
+}
+
+fn convert_and_install_sync(
+    app: &AppHandle,
+    source_path: Option<String>,
+    source_url: Option<String>,
+    ffmpeg_path: &Path,
+    yt_dlp_path: Option<&Path>,
+) -> Result<InstallResult, String> {
+    let (source, download_directory) = match (source_path, source_url) {
+        (Some(source_path), None) => (PathBuf::from(source_path), None),
+        (None, Some(source_url)) => {
+            let url = validate_video_url(&source_url)?;
+            let yt_dlp_path =
+                yt_dlp_path.ok_or("The bundled yt-dlp files are missing. Reinstall the app.")?;
+            let (source_path, directory) = download_video(app, yt_dlp_path, ffmpeg_path, &url)?;
+            (source_path, Some(directory))
+        }
+        _ => return Err("Choose exactly one video file or video URL.".to_string()),
+    };
+    let result = convert_and_install_file_sync(app, &source, ffmpeg_path);
+    if let Some(directory) = download_directory {
+        if let Err(cleanup_error) = remove_temp_dir(&directory) {
+            return match result {
+                Ok(_) => Err(cleanup_error),
+                Err(error) => Err(format!("{error}\n{cleanup_error}")),
+            };
+        }
+    }
+    result
+}
+
+fn convert_and_install_file_sync(
+    app: &AppHandle,
+    source: &Path,
+    ffmpeg_path: &Path,
+) -> Result<InstallResult, String> {
+    let source_metadata = fs::metadata(&source)
+        .map_err(|error| format!("Could not read the selected video: {error}"))?;
+    if !source_metadata.is_file() {
+        return Err("Select a video file, not a folder.".to_string());
+    }
+    let output_filename = uploaded_output_filename(&source)?;
+
+    let folder = background_folder()?;
+    if !folder.is_dir() {
+        return Err(format!(
+            "The Teams background folder does not exist: {}",
+            folder.display()
+        ));
+    }
+    let target = folder.join(&output_filename);
+    let target_exists = match fs::symlink_metadata(&target) {
+        Ok(metadata) if metadata.file_type().is_file() => true,
+        Ok(_) => {
+            return Err(format!(
+                "The output path is not a regular file: {}",
+                target.display()
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            return Err(format!(
+                "Could not inspect the output path {}: {error}",
+                target.display()
+            ));
+        }
+    };
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is before the Unix epoch: {error}"))?
+        .as_millis();
+    let temp_path = folder.join(format!(
+        ".teams-background-{}-{timestamp}.tmp.mp4",
+        std::process::id()
+    ));
+
+    if let Err(error) = run_ffmpeg(app, ffmpeg_path, &source, &temp_path) {
+        return match remove_temp_file(&temp_path) {
+            Ok(()) => Err(error),
+            Err(cleanup_error) => Err(format!("{error}\n{cleanup_error}")),
+        };
+    }
+    let output_metadata = fs::metadata(&temp_path)
+        .map_err(|error| format!("FFmpeg reported success but no output was created: {error}"))?;
+    if output_metadata.len() == 0 {
+        remove_temp_file(&temp_path)?;
+        return Err("FFmpeg produced an empty video file.".to_string());
+    }
+    emit_conversion_progress(
+        app,
+        ConversionProgress {
+            phase: "saving".to_string(),
+            percent: Some(100.0),
+            message: "Saving the converted background to Teams…".to_string(),
+            diagnostic: None,
+        },
+    );
+
+    let backup = if target_exists {
+        let backup_dir = folder.join("Backups");
+        fs::create_dir_all(&backup_dir)
+            .map_err(|error| format!("Could not create the backup folder: {error}"))?;
+        let backup = unique_backup_path(&folder, &output_filename, timestamp);
+        fs::copy(&target, &backup).map_err(|error| {
+            format!("Could not back up the existing file; it was not changed: {error}")
+        })?;
+        Some(backup)
+    } else {
+        None
+    };
+
+    if target_exists {
+        if let Err(error) = fs::remove_file(&target) {
+            let cleanup_note = remove_temp_file(&temp_path)
+                .err()
+                .map(|message| format!(" {message}"))
+                .unwrap_or_default();
+            let backup_note = backup
+                .as_ref()
+                .map(|path| format!(" Its backup is at {}.", path.display()))
+                .unwrap_or_default();
+            return Err(format!(
+                "Could not replace the existing file.{backup_note} {error}.{cleanup_note}"
+            ));
+        }
+    }
+    if let Err(error) = fs::rename(&temp_path, &target) {
+        let restore_note = match backup.as_ref() {
+            Some(backup_path) => match fs::copy(backup_path, &target) {
+                Ok(_) => " The original file was restored.".to_string(),
+                Err(restore_error) => format!(
+                    " Automatic restore failed: {restore_error}. Restore it manually from {}.",
+                    backup_path.display()
+                ),
+            },
+            None => String::new(),
+        };
+        let cleanup_result = remove_temp_file(&temp_path);
+        let cleanup_note = cleanup_result
+            .err()
+            .map(|message| format!(" {message}"))
+            .unwrap_or_default();
+        return Err(format!(
+            "Could not install the converted video: {error}.{restore_note}{cleanup_note}"
+        ));
+    }
+
+    Ok(InstallResult {
+        target_path: target.to_string_lossy().into_owned(),
+        backup_path: backup.map(|path| path.to_string_lossy().into_owned()),
+    })
+}
+
+#[tauri::command]
+async fn convert_and_install(
+    app: AppHandle,
+    source_path: Option<String>,
+    source_url: Option<String>,
+) -> Result<InstallResult, String> {
+    let ffmpeg_path = bundled_ffmpeg_path(&app)?
+        .ok_or("The bundled FFmpeg files are missing. Reinstall the application.")?;
+    let yt_dlp_path = if source_url.is_some() {
+        Some(
+            bundled_yt_dlp_path(&app)?
+                .ok_or("The bundled yt-dlp files are missing. Reinstall the application.")?,
+        )
+    } else {
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        convert_and_install_sync(
+            &app,
+            source_path,
+            source_url,
+            &ffmpeg_path,
+            yt_dlp_path.as_deref(),
+        )
+    })
+    .await
+    .map_err(|error| format!("The conversion task failed: {error}"))?
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            get_app_status,
+            convert_and_install
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Teams Backgrounds");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        append_diagnostic, ffmpeg_progress_percent, parse_timestamp_ms, parse_yt_dlp_progress,
+        unique_backup_path, uploaded_output_filename, validate_video_url,
+    };
+    use std::path::Path;
+
+    #[test]
+    fn output_name_uses_uploaded_stem_and_mp4_extension() {
+        let output = uploaded_output_filename(Path::new(r"C:\videos\My scene.mov")).unwrap();
+        assert_eq!(output, "My scene.mp4");
+    }
+
+    #[test]
+    fn backup_path_preserves_mp4_extension() {
+        let backup = unique_backup_path(Path::new("Teams"), "preset.mp4", 123);
+        assert_eq!(backup.file_name().unwrap(), "preset.123.backup.mp4");
+    }
+
+    #[test]
+    fn parses_ffmpeg_timestamps_and_rejects_invalid_values() {
+        assert_eq!(parse_timestamp_ms("00:01:02.500"), Some(62_500));
+        assert_eq!(parse_timestamp_ms("N/A"), None);
+        assert_eq!(parse_timestamp_ms("00:60:00.000"), None);
+    }
+
+    #[test]
+    fn progress_percent_is_clamped_to_the_media_duration() {
+        assert_eq!(ffmpeg_progress_percent(5_000, 10_000), 50.0);
+        assert_eq!(ffmpeg_progress_percent(12_000, 10_000), 100.0);
+    }
+
+    #[test]
+    fn validates_http_video_urls_and_rejects_other_schemes_or_credentials() {
+        assert!(validate_video_url("https://example.com/video").is_ok());
+        assert!(validate_video_url("file:///video.mp4").is_err());
+        assert!(validate_video_url("https://user:pass@example.com/video").is_err());
+    }
+
+    #[test]
+    fn parses_yt_dlp_progress_and_ignores_invalid_values() {
+        let progress = parse_yt_dlp_progress("__TEAMS_BG_PROGRESS__42.5|3.2MiB/s|00:12").unwrap();
+        assert_eq!(progress.0, 42.5);
+        assert!(progress.1.contains("3.2MiB/s"));
+        assert!(parse_yt_dlp_progress("__TEAMS_BG_PROGRESS__NA|NA|NA").is_none());
+    }
+
+    #[test]
+    fn diagnostics_keep_the_latest_lines_for_the_error_report() {
+        let mut diagnostics = Vec::new();
+        for index in 0..17 {
+            append_diagnostic(&mut diagnostics, &format!("line {index}"));
+        }
+        assert_eq!(diagnostics.len(), 16);
+        assert_eq!(diagnostics.first().unwrap(), "line 1");
+        assert_eq!(diagnostics.last().unwrap(), "line 16");
+    }
+}
