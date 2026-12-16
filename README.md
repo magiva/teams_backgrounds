@@ -19,11 +19,17 @@ If that folder is absent, this Teams installation may use a different storage lo
 - Windows 10 or later
 - Node.js 20.19+ or 22.12+
 - Rust and the [Tauri Windows prerequisites](https://tauri.app/start/prerequisites/)
+- Git LFS for the bundled FFmpeg and yt-dlp binaries when cloning the repository
 
 ## Run
 
+For a fresh checkout, install Git LFS before cloning so the bundled executables are downloaded:
+
 ```powershell
-npm install
+git lfs install
+git clone https://github.com/magiva/teams_backgrounds.git
+cd teams_backgrounds
+npm ci
 npm run tauri dev
 ```
 

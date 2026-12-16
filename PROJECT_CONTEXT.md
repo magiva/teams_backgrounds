@@ -53,6 +53,7 @@ Sources:
 - If an output file with the upload's name already exists, the backend copies it to a uniquely timestamped file in the Teams folder's `Backups` subfolder. If installation fails after removal, it attempts to restore the original and reports restoration failures.
 - FFmpeg is bundled in `src-tauri/ffmpeg` with its required DLLs and license. Tauri NSIS resources install it under the app's `ffmpeg` directory; the app resolves the bundled path through the Tauri resource directory. In development, it falls back to `src-tauri/ffmpeg/ffmpeg.exe`.
 - yt-dlp is bundled in `src-tauri/yt-dlp` with its license and third-party notices. URL downloads are saved into an app-created directory under the OS temporary folder and removed when processing completes.
+- FFmpeg DLLs/executable and yt-dlp executable are tracked with Git LFS; contributors need Git LFS enabled before cloning.
 - This is a Windows x64 build. The NSIS installer, not just the bare app executable, must be distributed to include the FFmpeg resources.
 
 ## Bundled FFmpeg provenance
