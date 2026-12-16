@@ -1,66 +1,82 @@
 # Teams Backgrounds
 
-A Windows Tauri desktop utility that converts a local video or a video URL with bundled FFmpeg and yt-dlp, then adds it to the Microsoft Teams local background folder. If a file with that name already exists, it is backed up before replacement.
+Turn a video into an MP4 Teams background and install it in the local Teams backgrounds folder. The app bundles FFmpeg and yt-dlp, so you don't need to install or configure either tool separately.
 
-## Compatibility note
+> **Unofficial workaround:** Microsoft documents custom Teams backgrounds as still images (.JPG, .PNG, or .BMP), not video. This app places an MP4 in Teams' local background folder, an undocumented approach that may stop working after a Teams update. Use at your own risk.
 
-Microsoft's [documented Teams workflow](https://support.microsoft.com/en-us/teams/meetings/change-your-background-in-microsoft-teams-meetings) accepts user-uploaded **.JPG, .PNG, or .BMP** images. It does not document custom animated video backgrounds. This app uses the unofficial workaround of adding an MP4 to the Teams package's local background folder. Teams updates can change how local backgrounds work, and the workaround may stop working without notice. Use at your own risk.
+## Get the app
 
-The app only looks for backgrounds in:
+Download and run the Windows installer from the [latest release](https://github.com/magiva/teams_backgrounds/releases/latest). The app is for Windows 10 and later.
+
+## Use it
+
+1. Open Teams Backgrounds and choose a local video file, or enter a video page URL supported by yt-dlp.
+2. Select a conversion preset (Balanced is selected by default).
+3. Choose **Convert & install** and follow the progress in the app.
+4. Restart Teams if the background does not appear.
+
+The app checks that the Teams background folder and bundled tools are available. It saves the MP4 using the video's filename (or downloaded title). If that filename already exists in the Teams folder, the original is backed up before replacement.
+
+### Conversion presets
+
+| Preset | Output target | Best for |
+| --- | --- | --- |
+| **Fast** | Up to 1920×1080 without upscaling; keeps the source frame rate; 4 Mbps | Smaller or quicker conversions, especially for low-resolution video |
+| **Balanced** (default) | 1920×1080 canvas; 30 fps; 8 Mbps | A consistent 16:9 output that fits without cropping |
+| **Quality** | 1920×1080 canvas; 30 fps; 12 Mbps | Higher bitrate where the source has enough detail |
+
+All presets encode H.264 MP4 with `yuv420p` and remove audio. Balanced and Quality preserve the source aspect ratio and pad unused space to fit a 16:9 canvas. Fast preserves the source frame rate and does not upscale small videos; its output dimensions may not be 16:9. The bitrate is a target, not a guarantee of output file size or conversion time.
+
+The app tries NVIDIA NVENC hardware encoding first, then falls back to Windows Media Foundation. Hardware, source resolution, frame rate, duration, and the selected preset all affect conversion speed. The bundled FFmpeg build does not use GPL-only `libx264`.
+
+## Video URLs and privacy
+
+yt-dlp downloads one video to a temporary folder, which the app removes after processing. Only use URLs when you have permission to download their content. Local files and backups stay on this computer; URL downloads are retrieved directly by yt-dlp. Both tools run in the background, and the app shows progress and relevant warnings or errors.
+
+The app only uses this Teams folder:
 
 ```text
 %LOCALAPPDATA%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Backgrounds
 ```
 
-If that folder is absent, this Teams installation may use a different storage location or has not downloaded its backgrounds. The app does not create the folder or write into other locations.
+It does not create the folder or write to another location. If the folder is missing, your Teams installation may use a different location or may not have downloaded its backgrounds yet.
 
-## Requirements
+Existing backgrounds are backed up in the `Backups` subfolder. To restore one, close Teams and copy the desired `.backup.mp4` over its original filename. Close Teams before installing if Windows reports that the destination file is in use.
+
+## Build from source
+
+### Requirements
 
 - Windows 10 or later
 - Node.js 20.19+ or 22.12+
 - Rust and the [Tauri Windows prerequisites](https://tauri.app/start/prerequisites/)
-- Git LFS for the bundled FFmpeg and yt-dlp binaries when cloning the repository
+- Git LFS for the bundled FFmpeg and yt-dlp binaries
 
-## Run
-
-For a fresh checkout, install Git LFS before cloning so the bundled executables are downloaded:
+Clone with Git LFS enabled, install frontend dependencies, then run the desktop app:
 
 ```powershell
 git lfs install
 git clone https://github.com/magiva/teams_backgrounds.git
-cd teams_backgrounds
+Set-Location .\teams_backgrounds
 npm ci
 npm run tauri dev
 ```
 
-Choose a local video or paste a video page URL supported by yt-dlp, then choose **Convert & install**. Only use URLs when you have permission to download their content. The bundled yt-dlp downloads a single video to a temporary folder, and the app removes that folder after processing. Both tools run as hidden background processes; the app displays download/conversion progress and shows yt-dlp and FFmpeg warnings and errors in the window. The output MP4 uses the local filename or downloaded title and is saved directly to the Teams background folder. If a file with the same name already exists, it is backed up first. The app ships with pinned Windows x64 FFmpeg 9.1 LGPL shared and yt-dlp builds; users do not need to install either tool or add them to `PATH`. Local files stay on this computer; URL downloads are retrieved directly by yt-dlp.
-
-The window sizes itself to the content and centers on the current display. If the full content cannot fit in that display's usable area, the window is capped to the available space and the content remains scrollable.
-
-The app first tries NVIDIA NVENC (`h264_nvenc`) for faster H.264 encoding, then falls back to Windows Media Foundation (`h264_mf`) if NVENC is unavailable or fails. The bundled FFmpeg does not use GPL-only `libx264`. Output is an MP4 with `yuv420p` pixel format, no audio, a 30 fps frame rate, and a 1920x1080 canvas. The source aspect ratio is preserved and any unused canvas area is padded, so the video fits without cropping.
-
-An existing file with the same name is backed up to:
-
-```text
-%LOCALAPPDATA%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Backgrounds\Backups
-```
-
-Close Teams before installing if Windows reports that the destination file is in use. Restart Teams after installing if the new background is not visible. Restore a backup manually by copying the desired `.backup.mp4` over its original filename.
-
-Build the Windows installer with:
+Build the Windows installer:
 
 ```powershell
+npm run build
 npm run tauri build
 ```
 
-Install the generated NSIS setup executable from `src-tauri\target\release\bundle\nsis`. The installer includes FFmpeg and its required DLLs in the application resources; copying only the raw `teams-backgrounds.exe` does not include those resources. Bundled tool versions, provenance, and license information are in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+The NSIS installer is generated under `src-tauri\target\release\bundle\nsis`. It includes the bundled FFmpeg resources; copying only the application executable is not sufficient. Tool versions, sources, and license details are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## Releases and updates
 
-The Windows release workflow runs when a `v*` version tag is pushed. It builds the NSIS installer and creates a **draft GitHub Release** for review before publication. To release an update, bump the version consistently in `package.json`/`package-lock.json`, `src-tauri\Cargo.toml`, and `src-tauri\tauri.conf.json`, commit the change, then push a matching tag (for example, `v0.2.0`). Review and publish the resulting draft under GitHub Releases. Users can update by downloading and running the latest published installer; the app does not silently update itself.
+Windows installers are published on the [GitHub Releases page](https://github.com/magiva/teams_backgrounds/releases). The app does not update itself; download and run the latest installer to update.
 
-Download the [latest published Windows installer](https://github.com/magiva/teams_backgrounds/releases/latest).
+To build a release, update the version in `package.json`/`package-lock.json`, `src-tauri\Cargo.toml`, and `src-tauri\tauri.conf.json`, commit the change, and push a matching `v*` tag. GitHub Actions builds an NSIS installer and creates a draft release for review before publication.
 
-To update a source checkout, run `git pull` and rebuild with the commands above.
+## Support
 
-Support development: [Buy me a coffee](https://buymeacoffee.com/magiva).
+If you find the app useful, [buy me a coffee](https://buymeacoffee.com/magiva).

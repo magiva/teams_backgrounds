@@ -25,6 +25,8 @@ type ConversionProgress = {
   diagnostic: string | null;
 };
 
+type ConversionPreset = "fast" | "balanced" | "quality";
+
 const chooseVideoButton = document.querySelector<HTMLButtonElement>("#choose-video")!;
 const selectedVideoLabel = document.querySelector<HTMLParagraphElement>("#selected-video")!;
 const outputFilenameLabel = document.querySelector<HTMLParagraphElement>("#output-filename")!;
@@ -45,6 +47,8 @@ const urlSourceTab = document.querySelector<HTMLButtonElement>("#url-source-tab"
 const localSource = document.querySelector<HTMLDivElement>("#local-source")!;
 const urlSource = document.querySelector<HTMLDivElement>("#url-source")!;
 const videoUrlInput = document.querySelector<HTMLInputElement>("#video-url")!;
+const presetSelect = document.querySelector<HTMLSelectElement>("#conversion-preset")!;
+const presetDetails = document.querySelector<HTMLParagraphElement>("#preset-details")!;
 const progressPanel = document.querySelector<HTMLElement>("#progress-panel")!;
 const progressLabel = document.querySelector<HTMLSpanElement>("#progress-label")!;
 const progressValue = document.querySelector<HTMLSpanElement>("#progress-value")!;
@@ -63,6 +67,21 @@ let diagnosticLines: string[] = [];
 let windowFitFrame: number | null = null;
 let isFittingWindow = false;
 let shouldRefitWindow = false;
+
+function selectedConversionPreset(): ConversionPreset {
+  const value = presetSelect.value;
+  if (value === "fast" || value === "balanced" || value === "quality") return value;
+  throw new Error(`Unknown conversion preset: ${value}`);
+}
+
+function updatePresetDetails() {
+  const details: Record<ConversionPreset, string> = {
+    fast: "Up to 1080p · no upscaling · source frame rate · 4 Mbps",
+    balanced: "1920×1080 canvas · 30 fps · 8 Mbps · padded to fit",
+    quality: "1920×1080 canvas · 30 fps · 12 Mbps · padded to fit",
+  };
+  presetDetails.textContent = details[selectedConversionPreset()];
+}
 
 function scheduleWindowFit() {
   if (windowFitFrame !== null) return;
@@ -270,6 +289,7 @@ refreshButton.addEventListener("click", () => void loadStatus());
 localSourceTab.addEventListener("click", () => setSourceMode("local"));
 urlSourceTab.addEventListener("click", () => setSourceMode("url"));
 videoUrlInput.addEventListener("input", updateInstallButton);
+presetSelect.addEventListener("change", updatePresetDetails);
 supportLink.addEventListener("click", (event) => {
   event.preventDefault();
   void openUrl(supportLink.href).catch((error: unknown) => {
@@ -304,6 +324,7 @@ installButton.addEventListener("click", async () => {
     const result = await invoke<InstallResult>("convert_and_install", {
       sourcePath: sourceMode === "local" ? selectedVideo : null,
       sourceUrl: sourceMode === "url" ? sourceUrl : null,
+      preset: selectedConversionPreset(),
     });
     const backupMessage = result.backupPath
       ? `Existing file backed up to ${result.backupPath}`
@@ -346,3 +367,4 @@ void document.fonts.ready.then(scheduleWindowFit);
 scheduleWindowFit();
 
 void loadStatus();
+updatePresetDetails();

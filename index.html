@@ -58,6 +58,15 @@
             </div>
             <p class="file-label">Teams filename: <span id="output-filename">—</span></p>
             <p class="file-label">Fitted to 16:9 without cropping.</p>
+            <label class="file-label" for="conversion-preset">Conversion speed / quality</label>
+            <select id="conversion-preset" aria-describedby="preset-details">
+              <option value="fast">Fast</option>
+              <option value="balanced" selected>Balanced (recommended)</option>
+              <option value="quality">Quality</option>
+            </select>
+            <p id="preset-details" class="file-label" aria-live="polite">
+              1920×1080 canvas · 30 fps · 8 Mbps · padded to fit
+            </p>
           </section>
         </div>
 

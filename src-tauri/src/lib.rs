@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
     io::{BufRead, BufReader, Read},
@@ -47,6 +47,36 @@ struct ConversionProgress {
     percent: Option<f64>,
     message: String,
     diagnostic: Option<String>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ConversionPreset {
+    Fast,
+    Balanced,
+    Quality,
+}
+
+struct ConversionSettings {
+    video_filter: &'static str,
+    video_bitrate: &'static str,
+}
+
+fn conversion_settings(preset: ConversionPreset) -> ConversionSettings {
+    match preset {
+        ConversionPreset::Fast => ConversionSettings {
+            video_filter: "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+            video_bitrate: "4M",
+        },
+        ConversionPreset::Balanced => ConversionSettings {
+            video_filter: "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+            video_bitrate: "8M",
+        },
+        ConversionPreset::Quality => ConversionSettings {
+            video_filter: "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+            video_bitrate: "12M",
+        },
+    }
 }
 
 fn emit_conversion_progress(app: &AppHandle, progress: ConversionProgress) {
@@ -331,6 +361,7 @@ fn create_hidden_ffmpeg(
     source: &Path,
     destination: &Path,
     encoder: &str,
+    settings: &ConversionSettings,
 ) -> Command {
     let mut command = Command::new(ffmpeg_path);
     command
@@ -349,7 +380,7 @@ fn create_hidden_ffmpeg(
             "-map",
             "0:v:0",
             "-vf",
-            "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+            settings.video_filter,
             "-an",
             "-c:v",
             encoder,
@@ -360,7 +391,7 @@ fn create_hidden_ffmpeg(
     command
         .args([
             "-b:v",
-            "8M",
+            settings.video_bitrate,
             "-pix_fmt",
             "yuv420p",
             "-movflags",
@@ -383,6 +414,7 @@ fn run_ffmpeg_with_encoder(
     source: &Path,
     destination: &Path,
     encoder: &str,
+    settings: &ConversionSettings,
 ) -> Result<(), String> {
     emit_conversion_progress(
         app,
@@ -397,7 +429,7 @@ fn run_ffmpeg_with_encoder(
             diagnostic: None,
         },
     );
-    let mut child = create_hidden_ffmpeg(ffmpeg_path, source, destination, encoder)
+    let mut child = create_hidden_ffmpeg(ffmpeg_path, source, destination, encoder, settings)
         .spawn()
         .map_err(|error| format!("Could not start the bundled FFmpeg executable: {error}"))?;
     let stdout = child
@@ -441,8 +473,17 @@ fn run_ffmpeg(
     ffmpeg_path: &Path,
     source: &Path,
     destination: &Path,
+    preset: ConversionPreset,
 ) -> Result<(), String> {
-    match run_ffmpeg_with_encoder(app, ffmpeg_path, source, destination, "h264_nvenc") {
+    let settings = conversion_settings(preset);
+    match run_ffmpeg_with_encoder(
+        app,
+        ffmpeg_path,
+        source,
+        destination,
+        "h264_nvenc",
+        &settings,
+    ) {
         Ok(()) => Ok(()),
         Err(nvenc_error) => {
             remove_temp_file(destination).map_err(|error| {
@@ -458,13 +499,12 @@ fn run_ffmpeg(
                     diagnostic: None,
                 },
             );
-            run_ffmpeg_with_encoder(app, ffmpeg_path, source, destination, "h264_mf").map_err(
-                |fallback_error| {
+            run_ffmpeg_with_encoder(app, ffmpeg_path, source, destination, "h264_mf", &settings)
+                .map_err(|fallback_error| {
                     format!(
                         "{nvenc_error}\nMedia Foundation fallback also failed:\n{fallback_error}"
                     )
-                },
-            )
+                })
         }
     }
 }
@@ -672,6 +712,7 @@ fn convert_and_install_sync(
     source_url: Option<String>,
     ffmpeg_path: &Path,
     yt_dlp_path: Option<&Path>,
+    preset: ConversionPreset,
 ) -> Result<InstallResult, String> {
     let (source, download_directory) = match (source_path, source_url) {
         (Some(source_path), None) => (PathBuf::from(source_path), None),
@@ -684,7 +725,7 @@ fn convert_and_install_sync(
         }
         _ => return Err("Choose exactly one video file or video URL.".to_string()),
     };
-    let result = convert_and_install_file_sync(app, &source, ffmpeg_path);
+    let result = convert_and_install_file_sync(app, &source, ffmpeg_path, preset);
     if let Some(directory) = download_directory {
         if let Err(cleanup_error) = remove_temp_dir(&directory) {
             return match result {
@@ -700,6 +741,7 @@ fn convert_and_install_file_sync(
     app: &AppHandle,
     source: &Path,
     ffmpeg_path: &Path,
+    preset: ConversionPreset,
 ) -> Result<InstallResult, String> {
     let source_metadata = fs::metadata(&source)
         .map_err(|error| format!("Could not read the selected video: {error}"))?;
@@ -742,7 +784,7 @@ fn convert_and_install_file_sync(
         std::process::id()
     ));
 
-    if let Err(error) = run_ffmpeg(app, ffmpeg_path, &source, &temp_path) {
+    if let Err(error) = run_ffmpeg(app, ffmpeg_path, &source, &temp_path, preset) {
         return match remove_temp_file(&temp_path) {
             Ok(()) => Err(error),
             Err(cleanup_error) => Err(format!("{error}\n{cleanup_error}")),
@@ -824,6 +866,7 @@ async fn convert_and_install(
     app: AppHandle,
     source_path: Option<String>,
     source_url: Option<String>,
+    preset: ConversionPreset,
 ) -> Result<InstallResult, String> {
     let ffmpeg_path = bundled_ffmpeg_path(&app)?
         .ok_or("The bundled FFmpeg files are missing. Reinstall the application.")?;
@@ -842,6 +885,7 @@ async fn convert_and_install(
             source_url,
             &ffmpeg_path,
             yt_dlp_path.as_deref(),
+            preset,
         )
     })
     .await
@@ -864,8 +908,9 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        append_diagnostic, ffmpeg_progress_percent, parse_timestamp_ms, parse_yt_dlp_progress,
-        unique_backup_path, uploaded_output_filename, validate_video_url,
+        ConversionPreset, append_diagnostic, conversion_settings, ffmpeg_progress_percent,
+        parse_timestamp_ms, parse_yt_dlp_progress, unique_backup_path, uploaded_output_filename,
+        validate_video_url,
     };
     use std::path::Path;
 
@@ -918,5 +963,22 @@ mod tests {
         assert_eq!(diagnostics.len(), 16);
         assert_eq!(diagnostics.first().unwrap(), "line 1");
         assert_eq!(diagnostics.last().unwrap(), "line 16");
+    }
+
+    #[test]
+    fn conversion_presets_select_the_documented_encoding_targets() {
+        let fast = conversion_settings(ConversionPreset::Fast);
+        assert!(fast.video_filter.contains("min(1920,iw)"));
+        assert!(!fast.video_filter.contains("fps=30"));
+        assert_eq!(fast.video_bitrate, "4M");
+
+        let balanced = conversion_settings(ConversionPreset::Balanced);
+        assert!(balanced.video_filter.contains("fps=30"));
+        assert!(balanced.video_filter.contains("pad=1920:1080"));
+        assert_eq!(balanced.video_bitrate, "8M");
+
+        let quality = conversion_settings(ConversionPreset::Quality);
+        assert_eq!(quality.video_filter, balanced.video_filter);
+        assert_eq!(quality.video_bitrate, "12M");
     }
 }
