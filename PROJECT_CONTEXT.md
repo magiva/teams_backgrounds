@@ -55,7 +55,7 @@ Sources:
 - FFmpeg is bundled in `src-tauri/ffmpeg` with its required DLLs and license. Tauri NSIS resources install it under the app's `ffmpeg` directory; the app resolves the bundled path through the Tauri resource directory. In development, it falls back to `src-tauri/ffmpeg/ffmpeg.exe`.
 - yt-dlp is bundled in `src-tauri/yt-dlp` with its license and third-party notices. URL downloads are saved into an app-created directory under the OS temporary folder and removed when processing completes.
 - FFmpeg DLLs/executable and yt-dlp executable are tracked with Git LFS; contributors need Git LFS enabled before cloning.
-- This is a Windows x64 build. The NSIS installer, not just the bare app executable, must be distributed to include the FFmpeg resources.
+- This is a Windows x64 build. The portable ZIP must include the app executable plus the sibling `ffmpeg` and `yt-dlp` folders. The NSIS installer includes the same tools and, if retained for legacy builds, virtual-camera components. Live camera/virtual-camera work is paused.
 
 ## Bundled FFmpeg provenance
 

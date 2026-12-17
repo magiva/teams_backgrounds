@@ -10,8 +10,8 @@ The app bundles FFmpeg and yt-dlp, so you do not need to install or configure ei
 
 Download either package from [the latest release](https://github.com/magiva/teams_backgrounds/releases/latest):
 
-- **Windows installer** (`Teams.Backgrounds_0.2.2_x64-setup.exe`) installs the app and bundled tools.
-- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.2.zip`) runs without an installer when extracted with the included folders intact.
+- **Windows installer** (`Teams.Backgrounds_0.2.3_x64-setup.exe`) installs the app and bundled tools.
+- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.3.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` and `yt-dlp` folders intact. It does not include the paused Live camera/virtual-camera feature.
 
 The app is for Windows 10 and later.
 
@@ -72,7 +72,7 @@ Existing backgrounds are backed up in the `Backups` subfolder. To restore one, c
 - Windows 10 or later
 - Node.js 20.19+ or 22.12+
 - Rust and the [Tauri Windows prerequisites](https://tauri.app/start/prerequisites/)
-- Visual Studio C++ x64 build tools and Windows 11 SDK 10.0.26100 or later
+- Visual Studio C++ x64 build tools
 - Git LFS for the bundled FFmpeg and yt-dlp files
 
 Clone with Git LFS enabled, install frontend dependencies, then run the desktop app:

@@ -237,6 +237,15 @@ fn bundled_ffmpeg_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
         return Ok(Some(resource_path));
     }
 
+    if let Ok(executable) = env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            let portable_path = parent.join("ffmpeg").join("ffmpeg.exe");
+            if portable_path.is_file() {
+                return Ok(Some(portable_path));
+            }
+        }
+    }
+
     #[cfg(debug_assertions)]
     {
         let development_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -259,6 +268,15 @@ fn bundled_yt_dlp_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
         .join("yt-dlp.exe");
     if resource_path.is_file() {
         return Ok(Some(resource_path));
+    }
+
+    if let Ok(executable) = env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            let portable_path = parent.join("yt-dlp").join("yt-dlp.exe");
+            if portable_path.is_file() {
+                return Ok(Some(portable_path));
+            }
+        }
     }
 
     #[cfg(debug_assertions)]

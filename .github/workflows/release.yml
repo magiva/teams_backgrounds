@@ -49,8 +49,6 @@ jobs:
           Copy-Item "src-tauri\target\release\teams-backgrounds.exe" $stage
           Copy-Item "src-tauri\ffmpeg" (Join-Path $stage "ffmpeg") -Recurse -Force
           Copy-Item "src-tauri\yt-dlp" (Join-Path $stage "yt-dlp") -Recurse -Force
-          Copy-Item "src-tauri\virtual-camera\bin" (Join-Path $stage "virtual-camera") -Recurse -Force
-          Copy-Item "src-tauri\virtual-camera\LICENSE-Microsoft.txt" $stage
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath "Teams-Backgrounds-Portable-${{ github.ref_name }}.zip" -Force
 
       - name: Upload portable archive
