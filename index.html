@@ -14,12 +14,12 @@
           <span class="brand-mark" aria-hidden="true">T</span>
           <span>Teams <span class="brand-light">Backgrounds</span></span>
         </a>
+        <img class="topbar-logo" src="/src/assets/mr-logo.png" alt="MR logo" />
         <span class="desktop-tag">WINDOWS DESKTOP</span>
       </header>
 
       <nav class="app-tabs" role="tablist" aria-label="App sections">
         <button id="convert-tab" class="app-tab active" type="button" role="tab" aria-selected="true" aria-controls="convert-view">Convert video</button>
-        <button id="live-tab" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="live-view" hidden disabled style="display: none !important;">Live camera</button>
         <button id="status-tab" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="status-view">
           <span id="overall-status-dot" class="status-dot missing" aria-hidden="true"></span>
           System &amp; libraries
@@ -50,14 +50,14 @@
         <p><strong>Unofficial Teams workaround.</strong> Microsoft documents custom backgrounds as still images (.JPG, .PNG or .BMP), not video. Adding an MP4 to Teams' local background folder is undocumented and may stop working after a Teams update.</p>
       </section>
 
-      <section class="notice" aria-label="Teams MP4 catalogue">
-        <span class="notice-icon" aria-hidden="true">M</span>
+      <section id="replace-slot-step" class="notice" aria-label="Teams MP4 catalogue">
+        <span class="notice-step" aria-label="Step 1">1</span>
         <div>
           <p><strong>Replace a registered Teams background.</strong> This workaround works by replacing an existing Microsoft Teams animated background slot. Scan the installed slots, hover to preview them, then select one to replace.</p>
           <ol class="replacement-guide" aria-label="Replacement steps">
-            <li><span>1</span><strong>Scan slots</strong><small>Preview an existing animated Teams background.</small></li>
-            <li><span>2</span><strong>Choose video</strong><small>Select or link the replacement MP4.</small></li>
-            <li><span>3</span><strong>Replace</strong><small>Back up and install the selected slot.</small></li>
+            <li><span>1</span><strong>Select the video to replace</strong></li>
+            <li><span>2</span><strong>Select the video to use</strong></li>
+            <li><span>3</span><strong>Convert and install</strong></li>
           </ol>
           <button id="read-mp4-catalogue" class="button button-secondary" type="button">Scan available slots</button>
           <div id="mp4-tile-grid" class="mp4-tile-grid" aria-label="Available animated Teams backgrounds"></div>
@@ -69,9 +69,9 @@
 
       <section class="workspace" aria-label="Convert and install a background">
         <div class="steps">
-          <section class="step-card">
+          <section id="choose-source-step" class="step-card">
             <div class="step-heading">
-              <span class="step-number">01</span>
+              <span class="step-number">2</span>
               <div>
                 <h2>Choose a video source</h2>
                 <p>Use a video file or a link supported by yt-dlp.</p>
@@ -114,7 +114,8 @@
           </section>
         </div>
 
-        <div class="install-row">
+        <div id="install-step" class="install-row">
+          <span class="step-number install-step-number">3</span>
           <div class="safety-note">
             <span class="safety-check" aria-hidden="true">✓</span>
             <span>Existing files with the same name are backed up before replacement.</span>

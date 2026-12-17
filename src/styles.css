@@ -71,6 +71,20 @@ select:disabled {
   justify-content: space-between;
 }
 
+.topbar {
+  position: relative;
+}
+
+.topbar-logo {
+  position: absolute;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translateX(-50%);
+  object-fit: contain;
+  object-position: center;
+}
+
 .app-tabs {
   display: flex;
   gap: 5px;
@@ -199,6 +213,19 @@ h1 span {
   font-weight: 800;
 }
 
+.notice-step {
+  display: grid;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 19px;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--violet);
+  font-size: 10px;
+  font-weight: 800;
+}
+
 .notice p {
   margin: 0;
   color: #6a5a35;
@@ -222,7 +249,8 @@ h1 span {
 .replacement-guide li {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
-  gap: 2px 7px;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
   padding: 8px;
   border: 1px solid #eee6c9;
@@ -231,7 +259,6 @@ h1 span {
 }
 
 .replacement-guide li > span {
-  grid-row: 1 / span 2;
   display: grid;
   width: 24px;
   height: 24px;
@@ -413,6 +440,11 @@ h1 span {
   background: #efedff;
   font-size: 10px;
   font-weight: 800;
+}
+
+.install-step-number {
+  flex: 0 0 29px;
+  margin-right: 2px;
 }
 
 h2 {
@@ -1068,6 +1100,11 @@ footer p {
 @media (max-width: 760px) {
   .app-shell {
     width: calc(100% - 32px);
+  }
+
+  .topbar-logo {
+    width: 38px;
+    height: 38px;
   }
 
   .app-tabs {

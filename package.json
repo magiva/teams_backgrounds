@@ -1,7 +1,7 @@
 {
   "name": "teams-backgrounds",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "scripts": {
     "native:build": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri\\virtual-camera\\build.ps1",

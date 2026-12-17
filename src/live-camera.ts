@@ -609,7 +609,7 @@ cameraSelect.addEventListener("change", () => {
 });
 
 refreshCamerasButton.addEventListener("click", () => void discoverCameras());
-liveTab.addEventListener("click", () => void discoverCameras());
+liveTab?.addEventListener("click", () => void discoverCameras());
 navigator.mediaDevices?.addEventListener("devicechange", () => {
   void refreshCameraList().catch((error: unknown) => {
     setStatus(`Could not refresh the camera list: ${String(error)}`, true);

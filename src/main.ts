@@ -102,7 +102,6 @@ const updateRelease =
 const updateDismiss =
   document.querySelector<HTMLButtonElement>("#update-dismiss")!;
 const convertTab = document.querySelector<HTMLButtonElement>("#convert-tab")!;
-const liveTab = document.querySelector<HTMLButtonElement>("#live-tab")!;
 const statusTab = document.querySelector<HTMLButtonElement>("#status-tab")!;
 const convertView = document.querySelector<HTMLDivElement>("#convert-view")!;
 const liveView = document.querySelector<HTMLElement>("#live-view")!;
@@ -127,7 +126,6 @@ function setAppTab(tab: "convert" | "live" | "status") {
   statusView.hidden = tab !== "status";
   for (const [button, selected] of [
     [convertTab, isConvert],
-    [liveTab, isLive],
     [statusTab, tab === "status"],
   ] as const) {
     button.classList.toggle("active", selected);
@@ -529,7 +527,6 @@ function selectMp4Tile(entry: Mp4CatalogueEntry) {
   updateInstallButton();
 }
 convertTab.addEventListener("click", () => setAppTab("convert"));
-liveTab.addEventListener("click", () => {});
 statusTab.addEventListener("click", () => setAppTab("status"));
 localSourceTab.addEventListener("click", () => setSourceMode("local"));
 urlSourceTab.addEventListener("click", () => setSourceMode("url"));
