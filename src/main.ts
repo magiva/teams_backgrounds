@@ -37,6 +37,16 @@ type ConversionProgress = {
 
 type ConversionPreset = "fast" | "balanced" | "quality";
 
+type UpdateStatus = {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  portable: boolean;
+  releaseUrl: string;
+  downloadUrl: string;
+  downloadLabel: string;
+};
+
 const chooseVideoButton = document.querySelector<HTMLButtonElement>("#choose-video")!;
 const selectedVideoLabel = document.querySelector<HTMLParagraphElement>("#selected-video")!;
 const outputFilenameLabel = document.querySelector<HTMLParagraphElement>("#output-filename")!;
@@ -75,6 +85,22 @@ const mp4CatalogueStatus =
   document.querySelector<HTMLParagraphElement>("#mp4-catalogue-status")!;
 const mp4TileGrid =
   document.querySelector<HTMLDivElement>("#mp4-tile-grid")!;
+const sourcePreview =
+  document.querySelector<HTMLElement>("#source-preview")!;
+const sourcePreviewVideo =
+  document.querySelector<HTMLVideoElement>("#source-preview-video")!;
+const updateBanner =
+  document.querySelector<HTMLElement>("#update-banner")!;
+const updateTitle =
+  document.querySelector<HTMLElement>("#update-title")!;
+const updateDetails =
+  document.querySelector<HTMLParagraphElement>("#update-details")!;
+const updateDownload =
+  document.querySelector<HTMLButtonElement>("#update-download")!;
+const updateRelease =
+  document.querySelector<HTMLButtonElement>("#update-release")!;
+const updateDismiss =
+  document.querySelector<HTMLButtonElement>("#update-dismiss")!;
 const convertTab = document.querySelector<HTMLButtonElement>("#convert-tab")!;
 const liveTab = document.querySelector<HTMLButtonElement>("#live-tab")!;
 const statusTab = document.querySelector<HTMLButtonElement>("#status-tab")!;
@@ -92,6 +118,7 @@ let copyCompatibility: { sourcePath: string; result: CopyCompatibility } | null 
 let diagnosticLines: string[] = [];
 let mp4CatalogueEntries: Mp4CatalogueEntry[] = [];
 let selectedMp4Tile: Mp4CatalogueEntry | null = null;
+let updateStatus: UpdateStatus | null = null;
 function setAppTab(tab: "convert" | "live" | "status") {
   const isConvert = tab === "convert";
   const isLive = tab === "live";
@@ -266,8 +293,35 @@ async function checkCopyCompatibility(path: string | null) {
   }
 }
 
+function setSourcePreview(path: string | null) {
+  sourcePreviewVideo.pause();
+  sourcePreviewVideo.removeAttribute("src");
+  sourcePreviewVideo.load();
+  if (!path) {
+    sourcePreview.hidden = true;
+    return;
+  }
+  sourcePreviewVideo.src = convertFileSrc(path);
+  sourcePreview.hidden = false;
+  sourcePreviewVideo.load();
+}
+
+sourcePreview.addEventListener("mouseenter", () => {
+  void sourcePreviewVideo.play().catch(() => {});
+});
+sourcePreview.addEventListener("mouseleave", () => {
+  sourcePreviewVideo.pause();
+  sourcePreviewVideo.currentTime = 0;
+});
+sourcePreview.addEventListener("focusin", () => {
+  void sourcePreviewVideo.play().catch(() => {});
+});
+sourcePreview.addEventListener("focusout", () => sourcePreviewVideo.pause());
+
 function setSourceMode(mode: "local" | "url") {
   sourceMode = mode;
+  if (mode === "url") setSourcePreview(null);
+  else setSourcePreview(selectedVideo);
   localSource.hidden = mode !== "local";
   urlSource.hidden = mode !== "url";
   localSourceTab.classList.toggle("active", mode === "local");
@@ -289,6 +343,41 @@ function setSourceMode(mode: "local" | "url") {
   updateInstallButton();
   void checkCopyCompatibility(selectedVideo);
 }
+
+async function checkForUpdate() {
+  try {
+    updateStatus = await invoke<UpdateStatus>("check_for_update");
+    if (!updateStatus.updateAvailable) return;
+    updateTitle.textContent = `Teams Backgrounds v${updateStatus.latestVersion} is available`;
+    updateDetails.textContent =
+      `You are running v${updateStatus.currentVersion}. ` +
+      (updateStatus.portable
+        ? "Download the portable ZIP and replace the extracted app files."
+        : "Run the installer to update the installed app.");
+    updateDownload.textContent = updateStatus.downloadLabel;
+    updateBanner.hidden = false;
+  } catch (error) {
+    console.warn(`Could not check for updates: ${String(error)}`);
+  }
+}
+
+updateDownload.addEventListener("click", () => {
+  if (!updateStatus) return;
+  void openUrl(updateStatus.downloadUrl).catch((error: unknown) => {
+    showMessage(`Couldn't open the update download: ${String(error)}`, true);
+  });
+});
+
+updateRelease.addEventListener("click", () => {
+  if (!updateStatus) return;
+  void openUrl(updateStatus.releaseUrl).catch((error: unknown) => {
+    showMessage(`Couldn't open the release page: ${String(error)}`, true);
+  });
+});
+
+updateDismiss.addEventListener("click", () => {
+  updateBanner.hidden = true;
+});
 
 async function loadStatus() {
   refreshButton.disabled = true;
@@ -346,6 +435,7 @@ chooseVideoButton.addEventListener("click", async () => {
     selectedVideo = path;
     selectedVideoLabel.textContent = path;
     selectedVideoLabel.title = path;
+    setSourcePreview(path);
     const uploadedFilename = path.split(/[\\/]/).pop() ?? path;
     const extensionStart = uploadedFilename.lastIndexOf(".");
     const outputStem = extensionStart > 0
@@ -556,4 +646,5 @@ void listen<ConversionProgress>("conversion-progress", ({ payload }) => {
 });
 
 void loadStatus();
+void checkForUpdate();
 updatePresetDetails();

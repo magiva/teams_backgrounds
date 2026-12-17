@@ -16,6 +16,9 @@ use url::Url;
 
 mod virtual_camera;
 
+const GITHUB_LATEST_RELEASE_URL: &str =
+    "https://api.github.com/repos/magiva/teams_backgrounds/releases/latest";
+
 const TEAMS_BACKGROUND_RELATIVE_PATH: &[&str] = &[
     "Packages",
     "MSTeams_8wekyb3d8bbwe",
@@ -63,6 +66,31 @@ struct InstallResult {
 struct CopyCompatibility {
     compatible: bool,
     message: String,
+}
+
+#[derive(Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
+    html_url: String,
+    assets: Vec<GitHubReleaseAsset>,
+}
+
+#[derive(Deserialize)]
+struct GitHubReleaseAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateStatus {
+    current_version: String,
+    latest_version: String,
+    update_available: bool,
+    portable: bool,
+    release_url: String,
+    download_url: String,
+    download_label: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -279,6 +307,96 @@ fn ffmpeg_version(ffmpeg_path: Option<&Path>) -> Result<Option<String>, String> 
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("Could not run FFmpeg: {error}")),
     }
+}
+
+fn normalized_version(version: &str) -> Vec<u64> {
+    version
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .split('.')
+        .filter_map(|part| part.parse::<u64>().ok())
+        .collect()
+}
+
+fn version_is_newer(current: &str, latest: &str) -> bool {
+    let current = normalized_version(current);
+    let latest = normalized_version(latest);
+    let length = current.len().max(latest.len());
+    for index in 0..length {
+        let current_part = current.get(index).copied().unwrap_or(0);
+        let latest_part = latest.get(index).copied().unwrap_or(0);
+        if latest_part != current_part {
+            return latest_part > current_part;
+        }
+    }
+    false
+}
+
+fn running_portably() -> bool {
+    let Ok(executable) = env::current_exe() else {
+        return true;
+    };
+    let path = executable.to_string_lossy().to_lowercase();
+    !(path.contains("\\program files\\")
+        || path.contains("\\program files (x86)\\")
+        || path.contains("\\windowsapps\\"))
+}
+
+#[tauri::command]
+async fn check_for_update() -> Result<UpdateStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let client = reqwest::blocking::Client::builder()
+            .user_agent("Teams-Backgrounds-Updater")
+            .build()
+            .map_err(|error| format!("Could not initialize the update checker: {error}"))?;
+        let response = client
+            .get(GITHUB_LATEST_RELEASE_URL)
+            .send()
+            .map_err(|error| format!("Could not check GitHub releases: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "GitHub latest-release request returned HTTP {}.",
+                response.status()
+            ));
+        }
+        let release: GitHubRelease = response
+            .json()
+            .map_err(|error| format!("Could not decode the latest GitHub release: {error}"))?;
+        let latest_version = release.tag_name.trim().trim_start_matches(['v', 'V']);
+        let portable = running_portably();
+        let download_asset = if portable {
+            release
+                .assets
+                .iter()
+                .find(|asset| asset.name.contains("Portable") && asset.name.ends_with(".zip"))
+        } else {
+            release
+                .assets
+                .iter()
+                .find(|asset| asset.name.ends_with("-setup.exe"))
+        };
+        let download_url = download_asset
+            .map(|asset| asset.browser_download_url.clone())
+            .unwrap_or_else(|| release.html_url.clone());
+        let download_label = if portable {
+            "Get portable ZIP"
+        } else {
+            "Update & install"
+        }
+        .to_string();
+        let current_version = env!("CARGO_PKG_VERSION");
+        Ok(UpdateStatus {
+            current_version: current_version.to_string(),
+            latest_version: latest_version.to_string(),
+            update_available: version_is_newer(current_version, latest_version),
+            portable,
+            release_url: release.html_url,
+            download_url,
+            download_label,
+        })
+    })
+    .await
+    .map_err(|error| format!("The update-check task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -1286,6 +1404,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_status,
             get_local_mp4_tiles,
+            check_for_update,
             convert_and_install,
             check_copy_compatibility,
             copy_and_install,
@@ -1303,6 +1422,7 @@ mod tests {
         ConversionPreset, append_diagnostic, conversion_settings, copy_and_install_file_sync,
         ffmpeg_progress_percent, parse_copy_compatible_stream, parse_timestamp_ms,
         parse_yt_dlp_progress, unique_backup_path, uploaded_output_filename, validate_video_url,
+        version_is_newer,
     };
     use std::{
         fs,
@@ -1327,6 +1447,13 @@ mod tests {
     fn output_name_uses_uploaded_stem_and_mp4_extension() {
         let output = uploaded_output_filename(Path::new(r"C:\videos\My scene.mov")).unwrap();
         assert_eq!(output, "My scene.mp4");
+    }
+
+    #[test]
+    fn update_version_comparison_detects_new_release() {
+        assert!(version_is_newer("0.2.0", "v0.3.0"));
+        assert!(!version_is_newer("0.3.0", "v0.2.0"));
+        assert!(!version_is_newer("0.2.0", "0.2.0"));
     }
 
     #[test]

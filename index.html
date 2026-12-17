@@ -26,6 +26,18 @@
         </button>
       </nav>
 
+      <aside id="update-banner" class="update-banner" role="status" aria-live="polite" hidden>
+        <div>
+          <strong id="update-title">A newer version is available.</strong>
+          <p id="update-details"></p>
+        </div>
+        <div class="update-actions">
+          <button id="update-download" class="button button-primary" type="button">Update</button>
+          <button id="update-release" class="text-button" type="button">View release</button>
+          <button id="update-dismiss" class="text-button" type="button" aria-label="Dismiss update notice">Dismiss</button>
+        </div>
+      </aside>
+
       <div id="convert-view" role="tabpanel" aria-labelledby="convert-tab">
       <section class="intro">
         <p class="eyebrow">YOUR VIDEO, YOUR SCENE</p>
@@ -42,6 +54,11 @@
         <span class="notice-icon" aria-hidden="true">M</span>
         <div>
           <p><strong>Replace a registered Teams background.</strong> This workaround works by replacing an existing Microsoft Teams animated background slot. Scan the installed slots, hover to preview them, then select one to replace.</p>
+          <ol class="replacement-guide" aria-label="Replacement steps">
+            <li><span>1</span><strong>Scan slots</strong><small>Preview an existing animated Teams background.</small></li>
+            <li><span>2</span><strong>Choose video</strong><small>Select or link the replacement MP4.</small></li>
+            <li><span>3</span><strong>Replace</strong><small>Back up and install the selected slot.</small></li>
+          </ol>
           <button id="read-mp4-catalogue" class="button button-secondary" type="button">Scan available slots</button>
           <div id="mp4-tile-grid" class="mp4-tile-grid" aria-label="Available animated Teams backgrounds"></div>
           <p id="mp4-catalogue-status" class="file-label" role="status" aria-live="polite">
@@ -73,6 +90,10 @@
                 Browse videos
               </button>
               <p id="selected-video" class="file-label">No video selected</p>
+              <div id="source-preview" class="source-preview" hidden>
+                <video id="source-preview-video" muted loop playsinline preload="metadata"></video>
+                <span>Selected replacement preview</span>
+              </div>
             </div>
             <div id="url-source" hidden>
               <label class="sr-only" for="video-url">Public video page URL</label>
