@@ -1,21 +1,31 @@
 # Teams Backgrounds
 
-Convert a video to an MP4 Teams background, or copy an existing MP4 without re-encoding, and install it in the local Teams backgrounds folder. The app bundles FFmpeg and yt-dlp, so you don't need to install or configure either tool separately.
+Replace a registered Microsoft Teams animated background with one of your own MP4 videos. The app scans Teams’ local background slots, displays them in a responsive preview grid, and replaces only the slot you select.
 
-The **Live camera** tab provides a local preview and a virtual camera with three selectable background-removal models: MediaPipe, OpenCV Zoo PP-HumanSeg, and MODNet. It also exposes controls for camera/background framing and mask stability.
+The app bundles FFmpeg and yt-dlp, so you do not need to install or configure either tool for conversion and installation. Existing files are backed up before replacement.
 
 > **Unofficial workaround:** Microsoft documents custom Teams backgrounds as still images (.JPG, .PNG, or .BMP), not video. This app places an MP4 in Teams' local background folder, an undocumented approach that may stop working after a Teams update. Use at your own risk.
 
 ## Get the app
 
-Download and run the Windows installer from the [latest release](https://github.com/magiva/teams_backgrounds/releases/latest). The app is for Windows 10 and later.
+Download either package from [the latest release](https://github.com/magiva/teams_backgrounds/releases/latest):
+
+- **Windows installer** (`Teams.Backgrounds_0.2.0_x64-setup.exe`) installs the app and bundled tools.
+- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.0.zip`) runs without an installer when extracted with the included folders intact.
+
+The app is for Windows 10 and later.
 
 ## Use it
 
-1. Open Teams Backgrounds and choose a local video file, or enter a video page URL supported by yt-dlp.
-2. Select a conversion preset (Balanced is selected by default).
-3. Choose **Convert & install** to normalize the video, or **Copy compatible MP4 & install** to install a compatible MP4 as-is without re-encoding.
-4. Restart Teams if the background does not appear.
+1. Open Teams and launch it at least once so Teams has downloaded its built-in animated backgrounds.
+2. Open Teams Backgrounds and choose **Scan available slots**.
+3. Hover over a slot to preview its current MP4, or select it when you want to replace that exact animated background.
+4. Choose a local video file or enter a video page URL supported by yt-dlp.
+5. Select a conversion preset (Balanced is selected by default).
+6. Choose **Convert & install** to normalize the video, or **Copy compatible MP4 & install** to install a compatible MP4 unchanged.
+7. Close Teams if Windows reports that the destination file is in use, then restart Teams if the replacement does not appear immediately.
+
+The app deliberately replaces an existing registered animated slot instead of inventing a new catalogue entry. Teams must already have downloaded the slot and its MP4 file. The six supported built-in slots are Blue Sparkles Holiday, Feeling Dreamy 2, 4, 5 and 7, and Holiday Lights.
 
 The copy-only option checks that a local `.mp4` is H.264 video in `yuv420p` at exactly 640×360 and 30 fps, and that FFmpeg can decode its first frame. Audio streams are allowed and remain unchanged. If those checks pass, the app copies the file unchanged; it does not re-encode or check every frame. Teams' MP4 support is undocumented, so this is a compatibility check, not a guarantee. Other formats or dimensions should use **Convert & install**. The app saves the MP4 using the video's filename (or downloaded title). If that filename already exists in the Teams folder, the original is backed up before replacement.
 
@@ -27,33 +37,25 @@ The copy-only option checks that a local `.mp4` is H.264 video in `yuv420p` at e
 | **Balanced** (default) | 640×360 canvas; 30 fps; 8 Mbps | A consistent Teams-compatible 16:9 output |
 | **Quality** | 640×360 canvas; 30 fps; 12 Mbps | Higher bitrate where the source has enough detail |
 
-All presets encode silent H.264 MP4 video with `yuv420p` at exactly 640×360 and 30 fps. The source aspect ratio is preserved and unused space is padded to fit the 16:9 canvas. The bitrate is a target, not a guarantee of output file size or conversion time.
+All presets encode H.264 MP4 video with `yuv420p` at exactly 640×360 and 30 fps, with no audio. The source aspect ratio is preserved and unused space is padded to fit the 16:9 canvas. The bitrate is a target, not a guarantee of output file size or conversion time.
 
 The app tries NVIDIA NVENC hardware encoding first, then falls back to Windows Media Foundation. Hardware, source resolution, frame rate, duration, and the selected preset all affect conversion speed. The bundled FFmpeg build does not use GPL-only `libx264`.
 
-## Live camera preview
+## Backups and restore
 
-1. Open **Live camera** and allow camera access so the app can list the available devices. This check releases the camera immediately and does not start the preview. Use **Refresh list** to retry or update the device list.
-2. Choose a local MP4, WebM, or compatible video as the looping background.
-3. Choose a background-removal model. PP-HumanSeg and MODNet run through ONNX Runtime on this device; selecting either does not send frames or metrics to Google.
-4. Optionally expand **Camera, background & edge controls** to adjust camera and background zoom/pan, edge cutoff/softness, and flicker reduction.
-5. If using MediaPipe, accept its metrics notice, then start the preview. The other models do not require that opt-in.
-6. Choose **Start virtual camera** and select **Teams Backgrounds Virtual Camera** in Teams, Zoom, or another camera app.
-7. Use **Stop virtual camera** when finished. **Stop preview** or leaving the tab also stops the virtual camera and releases the webcam.
+The first replacement of a Teams slot is backed up in the Teams folder’s `Backups` subfolder using a timestamped filename. Repeated replacements keep both the original and previous timestamped versions.
 
-Person segmentation and compositing happen on this device. MediaPipe sends usage and performance metrics only after you opt in; it does not send camera frames or background videos. Unchecking consent stops a MediaPipe preview. PP-HumanSeg and MODNet run locally with ONNX Runtime Web and do not send camera frames, videos, or usage metrics.
+To restore an original manually, close Teams and copy the desired `.backup.mp4` over the matching slot filename.
 
-The app shows local inference time and processed frames per second for the selected model. Compare models under the same lighting, camera, and background conditions. PP-HumanSeg produces a person-segmentation mask; MODNet produces an alpha matte, but neither is guaranteed to eliminate all hair-edge artifacts. Camera/background zoom and pan are software adjustments. Edge cutoff, feathering, and temporal flicker reduction may improve a scene but can trade detail for stability or motion lag.
+## Window behavior
 
-Camera zoom and pan adjust the captured image in software without changing the webcam's hardware settings. Background framing controls adjust the looping video independently. A higher edge cutoff removes more uncertain edge pixels, edge softness feathers the mask, and flicker reduction blends masks over time; stronger blending may make fast movement look slightly delayed.
-
-The virtual camera streams the latest composited frame through a local shared-memory channel to a Media Foundation source. Camera frames remain on this device; no audio is captured or sent. The installer registers the camera source machine-wide and therefore requires administrator approval. The virtual-camera feature requires Windows 11 (build 22000 or newer); video conversion and installation remain available on Windows 10.
+The desktop window is resizable and uses responsive layouts. Tabs, controls, the animated-slot grid, status cards, and install actions rearrange or wrap as the window becomes narrower; content scrolls instead of resizing the window.
 
 ## Video URLs and privacy
 
 yt-dlp downloads one video to a temporary folder, which the app removes after processing. Only use URLs when you have permission to download their content. Local files and backups stay on this computer; URL downloads are retrieved directly by yt-dlp. Both tools run in the background, and the app shows progress and relevant warnings or errors.
 
-The app only uses this Teams folder:
+The app searches common Microsoft Teams background locations and selects the folder with the strongest MP4 and thumbnail signal. For the current new Teams installation it normally uses:
 
 ```text
 %LOCALAPPDATA%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Backgrounds
@@ -70,9 +72,8 @@ Existing backgrounds are backed up in the `Backups` subfolder. To restore one, c
 - Windows 10 or later
 - Node.js 20.19+ or 22.12+
 - Rust and the [Tauri Windows prerequisites](https://tauri.app/start/prerequisites/)
-- Visual Studio C++ x64 build tools and Windows 11 SDK 10.0.26100 or later (to build the virtual camera)
-- Git LFS for the bundled FFmpeg, yt-dlp, and ONNX model files
-- A camera for the live preview; Windows camera privacy permission may be required
+- Visual Studio C++ x64 build tools and Windows 11 SDK 10.0.26100 or later
+- Git LFS for the bundled FFmpeg and yt-dlp files
 
 Clone with Git LFS enabled, install frontend dependencies, then run the desktop app:
 
@@ -84,16 +85,6 @@ npm ci
 npm run tauri dev
 ```
 
-For development, register a copy of the source DLL in ProgramData so the Windows Frame Server service can read it. Run the helper script; it prompts for administrator approval, then launch the app:
-
-```powershell
-npm run native:build
-.\src-tauri\virtual-camera\register-dev.ps1
-npm run tauri dev
-```
-
-After rebuilding the native DLL, rerun the script to refresh the service-readable copy. To remove the development registration, run `.\src-tauri\virtual-camera\register-dev.ps1 -Action unregister`.
-
 Build the Windows installer:
 
 ```powershell
@@ -101,7 +92,7 @@ npm run build
 npm run tauri build
 ```
 
-The NSIS installer is generated under `src-tauri\target\release\bundle\nsis`. It includes the FFmpeg and yt-dlp tools, MediaPipe and ONNX Runtime assets, all three segmentation models, the virtual-camera components, and relevant license notices; copying only the application executable is not sufficient. Tool versions, sources, and license details are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+The NSIS installer is generated under `src-tauri\target\release\bundle\nsis`. It includes FFmpeg and yt-dlp. Copying only the application executable is not sufficient for a portable setup unless the accompanying resource folders are retained. Tool versions, sources, and license details are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## Releases and updates
 
