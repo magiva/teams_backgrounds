@@ -4,15 +4,18 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "native:build": "powershell -NoProfile -ExecutionPolicy Bypass -File src-tauri\\virtual-camera\\build.ps1",
+    "dev": "npm run native:build && vite",
+    "build": "npm run native:build && tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
-    "@tauri-apps/plugin-opener": "^2.7.3"
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "onnxruntime-web": "^1.31.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

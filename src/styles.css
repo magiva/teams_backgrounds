@@ -61,6 +61,41 @@ select:disabled {
   justify-content: space-between;
 }
 
+.app-tabs {
+  display: flex;
+  gap: 5px;
+  margin: 20px 0 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  color: #77727f;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.app-tab:hover {
+  background: #f0eef7;
+}
+
+.app-tab.active {
+  color: #4b438c;
+  background: #efedff;
+}
+
+.app-tab .status-dot {
+  margin-top: 0;
+}
+
 .brand {
   gap: 10px;
   color: #29272d;
@@ -327,6 +362,12 @@ select {
   border-top: 1px solid #efede9;
 }
 
+.install-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .safety-note {
   gap: 8px;
   color: #6f6b65;
@@ -358,6 +399,18 @@ select {
 
 .button-primary span {
   margin-left: 9px;
+}
+
+.copy-compatibility-status {
+  margin: 8px 0 0;
+  color: #77746e;
+  font-size: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.copy-compatibility-status.error {
+  color: #8a3d32;
 }
 
 .result-message {
@@ -448,6 +501,258 @@ select {
   padding: 15px 19px;
 }
 
+.status-intro {
+  padding: 32px 0 18px;
+  text-align: center;
+}
+
+.library-card {
+  margin-top: 14px;
+}
+
+.library-list {
+  margin-top: 12px;
+  border-top: 1px solid #efede9;
+}
+
+.library-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid #efede9;
+}
+
+.library-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.library-item h3 {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.library-item p {
+  margin: 4px 0 0;
+  color: #77746e;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.external-link {
+  color: var(--violet);
+  font-size: 9px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.live-heading {
+  padding: 30px 0 17px;
+  text-align: center;
+}
+
+.live-heading .eyebrow {
+  margin-bottom: 9px;
+}
+
+.live-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 17px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgb(255 255 255 / 90%);
+  box-shadow: 0 5px 22px rgb(52 46 72 / 4%);
+}
+
+.live-preview {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
+  display: grid;
+  align-self: start;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: min(65vh, 480px);
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  background: #211f29;
+}
+
+#live-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.live-empty {
+  position: absolute;
+  padding: 15px;
+  color: #e7e4f0;
+  font-size: 11px;
+  text-align: center;
+}
+
+.live-controls {
+  display: grid;
+  align-content: start;
+  gap: 13px;
+  min-width: 0;
+}
+
+.live-controls select {
+  max-width: 100%;
+}
+
+.live-controls .external-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.live-controls > div > label:not(.file-picker) {
+  display: block;
+  margin-bottom: 6px;
+  color: #5b575f;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.camera-control-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.camera-control-heading label {
+  color: #5b575f;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.camera-control .file-label {
+  margin-top: 5px;
+}
+
+.file-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+}
+
+.live-adjustments {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fbfafc;
+}
+
+.live-adjustments summary {
+  padding: 8px 9px;
+  color: #5b575f;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.adjustment-groups {
+  display: grid;
+  gap: 12px;
+  padding: 0 9px 10px;
+}
+
+.adjustment-group {
+  display: grid;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.adjustment-group h3 {
+  margin: 0;
+  color: #4a4650;
+  font-size: 10px;
+}
+
+.range-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #6f6b65;
+  font-size: 9px;
+}
+
+.range-heading output {
+  color: #4a4650;
+  font-variant-numeric: tabular-nums;
+}
+
+.range-control input[type="range"] {
+  display: block;
+  width: 100%;
+  height: 14px;
+  margin: 3px 0 0;
+  accent-color: var(--violet);
+}
+
+.adjustment-help {
+  margin: -2px 0 0;
+  color: #77746e;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.metrics-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #6f6b65;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.metrics-consent input {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  accent-color: var(--violet);
+}
+
+.live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-actions .button {
+  padding: 0 13px;
+}
+
+.live-status {
+  margin: 10px 2px 0;
+  color: #77746e;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.live-status.error {
+  color: #8a3d32;
+}
+
+.file-picker:focus-within,
+.metrics-consent:focus-within {
+  outline: 2px solid rgb(91 82 187 / 45%);
+  outline-offset: 3px;
+}
+
 .text-button {
   padding: 5px 2px;
   border: 0;
@@ -463,7 +768,7 @@ select {
 
 .system-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 16px;
   min-width: 0;
   margin-top: 13px;
@@ -623,9 +928,38 @@ footer p {
     justify-self: end;
   }
 
+  .app-tabs {
+    gap: 1px;
+  }
+
+  .app-tab {
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 9px;
+  }
+
+  .live-card {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+
+  .live-preview {
+    width: 100%;
+    min-height: 0;
+  }
+
   .install-row {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .install-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .install-actions .button {
+    width: 100%;
   }
 
   .button-primary {

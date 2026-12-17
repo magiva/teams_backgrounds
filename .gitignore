@@ -2,3 +2,8 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+src-tauri/virtual-camera/bin/
+/vcam_host.obj
+/vcam_source.obj
+/vcam_source.exp
+/vcam_source.lib

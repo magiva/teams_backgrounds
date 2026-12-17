@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f5f4f1" />
+    <link rel="stylesheet" href="/src/styles.css" />
     <title>Teams Backgrounds</title>
   </head>
   <body>
@@ -16,6 +17,16 @@
         <span class="desktop-tag">WINDOWS DESKTOP</span>
       </header>
 
+      <nav class="app-tabs" role="tablist" aria-label="App sections">
+        <button id="convert-tab" class="app-tab active" type="button" role="tab" aria-selected="true" aria-controls="convert-view">Convert video</button>
+        <button id="live-tab" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="live-view">Live camera</button>
+        <button id="status-tab" class="app-tab" type="button" role="tab" aria-selected="false" aria-controls="status-view">
+          <span id="overall-status-dot" class="status-dot missing" aria-hidden="true"></span>
+          System &amp; libraries
+        </button>
+      </nav>
+
+      <div id="convert-view" role="tabpanel" aria-labelledby="convert-tab">
       <section class="intro">
         <p class="eyebrow">YOUR VIDEO, YOUR SCENE</p>
         <h1>Give your background<br />a little <span>motion.</span></h1>
@@ -75,10 +86,24 @@
             <span class="safety-check" aria-hidden="true">✓</span>
             <span>Existing files with the same name are backed up before replacement.</span>
           </div>
-          <button id="convert-install" class="button button-primary" type="button" disabled>
-            Convert &amp; install <span aria-hidden="true">→</span>
-          </button>
+          <div class="install-actions">
+            <button id="convert-install" class="button button-primary" type="button" disabled>
+              Convert &amp; install <span aria-hidden="true">→</span>
+            </button>
+            <button
+              id="copy-install"
+              class="button button-secondary"
+              type="button"
+              title="Checks that the MP4 contains H.264 video in yuv420p and can decode its first frame, then copies it without re-encoding."
+              disabled
+            >
+              Copy compatible MP4 &amp; install
+            </button>
+          </div>
         </div>
+        <p id="copy-compatibility-status" class="copy-compatibility-status" role="status" aria-live="polite">
+          Select a local MP4 to check whether it can be copied unchanged.
+        </p>
 
         <div id="result-message" class="result-message" role="status" aria-live="polite" hidden></div>
         <section id="progress-panel" class="progress-panel" aria-live="polite" hidden>
@@ -100,7 +125,126 @@
         </section>
       </section>
 
-      <section class="system-card" aria-label="System checks">
+      </div>
+
+      <section id="live-view" class="live-view" role="tabpanel" aria-labelledby="live-tab" hidden>
+        <div class="live-heading">
+          <p class="eyebrow">LIVE CAMERA PREVIEW</p>
+          <h1>Bring your background<br />to <span>life.</span></h1>
+          <p class="intro-copy">Replace your webcam background with a local video, in real time.</p>
+        </div>
+        <section class="live-card" aria-label="Live background replacement preview">
+          <div class="live-preview">
+            <canvas id="live-canvas" aria-label="Live camera with background replacement preview"></canvas>
+            <div id="live-empty" class="live-empty">Select a background video and start the preview.</div>
+            <video id="live-camera" muted playsinline hidden></video>
+            <video id="live-background" muted loop playsinline hidden></video>
+          </div>
+          <div class="live-controls">
+            <div class="camera-control">
+              <label for="segmentation-model">Background removal model</label>
+              <select id="segmentation-model">
+                <option value="mediapipe">MediaPipe Selfie Segmenter</option>
+                <option value="pphumanseg">OpenCV Zoo PP-HumanSeg</option>
+                <option value="modnet">MODNet portrait matting</option>
+              </select>
+              <p id="model-help" class="file-label">Compare the same camera and background with each on-device model.</p>
+              <p id="model-benchmark-stats" class="file-label" role="status" aria-live="polite">Inference timing appears while the preview is running.</p>
+            </div>
+            <div class="camera-control">
+              <div class="camera-control-heading">
+                <label for="camera-select">Camera</label>
+                <button id="refresh-cameras" class="text-button" type="button">Refresh list</button>
+              </div>
+              <select id="camera-select">
+                <option value="">Default camera</option>
+              </select>
+              <p id="camera-list-help" class="file-label">Camera access is requested when you open this tab to list available cameras.</p>
+            </div>
+            <div>
+              <label for="background-video-input">Background video</label>
+              <input id="background-video-input" class="sr-only" type="file" accept="video/mp4,video/webm,video/quicktime" />
+              <label class="button button-secondary file-picker" for="background-video-input">Choose a video</label>
+              <p id="background-video-name" class="file-label">No background video selected</p>
+            </div>
+            <details class="live-adjustments">
+              <summary>Camera, background &amp; edge controls</summary>
+              <div class="adjustment-groups">
+                <section class="adjustment-group" aria-labelledby="camera-adjustments-heading">
+                  <h3 id="camera-adjustments-heading">Camera framing</h3>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="camera-zoom">Zoom</label><output id="camera-zoom-value" for="camera-zoom">1.0x</output></div>
+                    <input id="camera-zoom" type="range" min="100" max="300" step="10" value="100" />
+                  </div>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="camera-pan-x">Horizontal pan</label><output id="camera-pan-x-value" for="camera-pan-x">0</output></div>
+                    <input id="camera-pan-x" type="range" min="-100" max="100" step="5" value="0" />
+                  </div>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="camera-pan-y">Vertical pan</label><output id="camera-pan-y-value" for="camera-pan-y">0</output></div>
+                    <input id="camera-pan-y" type="range" min="-100" max="100" step="5" value="0" />
+                  </div>
+                </section>
+                <section class="adjustment-group" aria-labelledby="background-adjustments-heading">
+                  <h3 id="background-adjustments-heading">Background framing</h3>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="background-zoom">Zoom</label><output id="background-zoom-value" for="background-zoom">1.0x</output></div>
+                    <input id="background-zoom" type="range" min="50" max="200" step="5" value="100" />
+                  </div>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="background-pan-x">Horizontal pan</label><output id="background-pan-x-value" for="background-pan-x">0</output></div>
+                    <input id="background-pan-x" type="range" min="-100" max="100" step="5" value="0" />
+                  </div>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="background-pan-y">Vertical pan</label><output id="background-pan-y-value" for="background-pan-y">0</output></div>
+                    <input id="background-pan-y" type="range" min="-100" max="100" step="5" value="0" />
+                  </div>
+                </section>
+                <section class="adjustment-group" aria-labelledby="edge-adjustments-heading">
+                  <h3 id="edge-adjustments-heading">Background removal</h3>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="edge-cutoff">Edge cutoff</label><output id="edge-cutoff-value" for="edge-cutoff">18%</output></div>
+                    <input id="edge-cutoff" type="range" min="5" max="50" step="1" value="18" />
+                  </div>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="edge-softness">Edge softness</label><output id="edge-softness-value" for="edge-softness">1.0px</output></div>
+                    <input id="edge-softness" type="range" min="0" max="4" step="0.5" value="1" />
+                  </div>
+                  <div class="range-control">
+                    <div class="range-heading"><label for="mask-stability">Flicker reduction</label><output id="mask-stability-value" for="mask-stability">35%</output></div>
+                    <input id="mask-stability" type="range" min="0" max="80" step="5" value="35" />
+                  </div>
+                  <p class="adjustment-help">More flicker reduction steadies edges but can add a little motion lag.</p>
+                </section>
+              </div>
+            </details>
+            <label class="metrics-consent" for="metrics-consent">
+              <input id="metrics-consent" type="checkbox" />
+              <span>
+                I agree to let MediaPipe send usage and performance metrics when its model is selected. Camera frames remain on this device.
+              </span>
+            </label>
+            <a class="external-link" href="https://developers.google.com/edge/mediapipe/solutions/privacy">Read MediaPipe's privacy notice</a>
+            <div class="live-actions">
+              <button id="start-live-preview" class="button button-primary" type="button" disabled>Start preview</button>
+              <button id="stop-live-preview" class="button button-secondary" type="button" hidden>Stop preview</button>
+              <button id="start-virtual-camera" class="button button-primary" type="button" disabled>Start virtual camera</button>
+              <button id="stop-virtual-camera" class="button button-secondary" type="button" hidden>Stop virtual camera</button>
+            </div>
+          </div>
+        </section>
+        <p id="live-status" class="live-status" role="status" aria-live="polite">
+          Start the virtual camera, then select “Teams Backgrounds Virtual Camera” in your meeting app.
+        </p>
+      </section>
+
+      <section id="status-view" class="status-view" role="tabpanel" aria-labelledby="status-tab" hidden>
+        <div class="status-intro">
+          <p class="eyebrow">APP HEALTH &amp; OPEN SOURCE</p>
+          <h1>System <span>status.</span></h1>
+          <p class="intro-copy">Check the Teams folder and see the main libraries used by this app.</p>
+        </div>
+        <section class="system-card" aria-label="System checks">
         <div class="system-heading">
           <div>
             <h2>Ready check</h2>
@@ -130,7 +274,75 @@
               <p id="ytdlp-detail"></p>
             </div>
           </div>
+          <div class="system-item">
+            <span class="status-dot ready" aria-hidden="true"></span>
+            <div>
+              <strong>Background-removal models bundled</strong>
+              <p>MediaPipe, PP-HumanSeg and MODNet can run on this device.</p>
+            </div>
+          </div>
         </div>
+      </section>
+        <section class="system-card library-card" aria-label="Open-source libraries and acknowledgements">
+          <div class="system-heading">
+            <div>
+              <h2>Libraries &amp; acknowledgements</h2>
+              <p>Third-party components bundled with or used by the app</p>
+            </div>
+            <a id="notices-link" class="text-button" href="https://github.com/magiva/teams_backgrounds/blob/main/THIRD_PARTY_NOTICES.md">Full notices</a>
+          </div>
+          <div class="library-list">
+            <article class="library-item">
+              <div>
+                <h3>MediaPipe Tasks Vision 1.4.0</h3>
+                <p>On-device person segmentation. Apache-2.0. Usage and performance metrics are sent to Google only when you select this model and opt in.</p>
+              </div>
+              <a class="external-link" href="https://github.com/google-ai-edge/mediapipe">Project</a>
+            </article>
+            <article class="library-item">
+              <div>
+                <h3>OpenCV Zoo PP-HumanSeg</h3>
+                <p>Alternative person-segmentation model, run locally through ONNX Runtime. Apache-2.0.</p>
+              </div>
+              <a class="external-link" href="https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg">Project</a>
+            </article>
+            <article class="library-item">
+              <div>
+                <h3>MODNet</h3>
+                <p>Portrait alpha-matting model for comparing hair and edge detail. Apache-2.0.</p>
+              </div>
+              <a class="external-link" href="https://github.com/ZHKKKe/MODNet">Project</a>
+            </article>
+            <article class="library-item">
+              <div>
+                <h3>ONNX Runtime Web 1.31.1</h3>
+                <p>Runs the alternative models locally with WebGPU or WebAssembly. MIT.</p>
+              </div>
+              <a class="external-link" href="https://github.com/microsoft/onnxruntime">Project</a>
+            </article>
+            <article class="library-item">
+              <div>
+                <h3>Tauri 2</h3>
+                <p>Cross-platform desktop application framework. MIT and Apache-2.0.</p>
+              </div>
+              <a class="external-link" href="https://github.com/tauri-apps/tauri">Project</a>
+            </article>
+            <article class="library-item">
+              <div>
+                <h3>FFmpeg 9.1</h3>
+                <p>Local video conversion and download support. LGPL shared build.</p>
+              </div>
+              <a class="external-link" href="https://ffmpeg.org/">Project</a>
+            </article>
+            <article class="library-item">
+              <div>
+                <h3>yt-dlp 2026.12.12</h3>
+                <p>Downloads one video from a URL you provide. The Unlicense.</p>
+              </div>
+              <a class="external-link" href="https://github.com/yt-dlp/yt-dlp">Project</a>
+            </article>
+          </div>
+        </section>
       </section>
 
       <footer>

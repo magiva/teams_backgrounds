@@ -19,7 +19,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' asset: data:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://odml.pa.googleapis.com; img-src 'self' asset: data:; media-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
   },
   "bundle": {
@@ -30,9 +30,23 @@
       "ffmpeg/ffmpeg.exe": "ffmpeg/ffmpeg.exe",
       "ffmpeg/*.dll": "ffmpeg/",
       "ffmpeg/LICENSE.txt": "ffmpeg/LICENSE.txt",
+      "virtual-camera/bin/teams_backgrounds_vcam.dll": "virtual-camera/teams_backgrounds_vcam.dll",
+      "virtual-camera/bin/teams_backgrounds_vcam_host.exe": "virtual-camera/teams_backgrounds_vcam_host.exe",
+      "virtual-camera/LICENSE-Microsoft.txt": "virtual-camera/LICENSE-Microsoft.txt",
       "yt-dlp/yt-dlp.exe": "yt-dlp/yt-dlp.exe",
       "yt-dlp/LICENSE": "yt-dlp/LICENSE",
-      "yt-dlp/THIRD_PARTY_LICENSES.txt": "yt-dlp/THIRD_PARTY_LICENSES.txt"
+      "yt-dlp/THIRD_PARTY_LICENSES.txt": "yt-dlp/THIRD_PARTY_LICENSES.txt",
+      "../node_modules/@mediapipe/tasks-vision/LICENSE": "mediapipe/LICENSE",
+      "../node_modules/@mediapipe/tasks-vision/NOTICE": "mediapipe/NOTICE",
+      "../src/assets/models/PP-HumanSeg-LICENSE.txt": "models/PP-HumanSeg-LICENSE.txt",
+      "../src/assets/models/MODNet-LICENSE.txt": "models/MODNet-LICENSE.txt",
+      "../src/assets/models/ONNXRuntime-LICENSE.txt": "models/ONNXRuntime-LICENSE.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "virtual-camera/installer-hooks.nsh"
+      }
     }
   }
 }

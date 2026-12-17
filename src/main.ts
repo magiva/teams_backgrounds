@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import "./styles.css";
+import { stopLiveCameraPreview } from "./live-camera";
 
 type AppStatus = {
   backgroundFolder: string;
@@ -16,6 +16,11 @@ type AppStatus = {
 type InstallResult = {
   targetPath: string;
   backupPath: string | null;
+};
+
+type CopyCompatibility = {
+  compatible: boolean;
+  message: string;
 };
 
 type ConversionProgress = {
@@ -31,6 +36,9 @@ const chooseVideoButton = document.querySelector<HTMLButtonElement>("#choose-vid
 const selectedVideoLabel = document.querySelector<HTMLParagraphElement>("#selected-video")!;
 const outputFilenameLabel = document.querySelector<HTMLParagraphElement>("#output-filename")!;
 const installButton = document.querySelector<HTMLButtonElement>("#convert-install")!;
+const copyInstallButton = document.querySelector<HTMLButtonElement>("#copy-install")!;
+const copyCompatibilityStatus =
+  document.querySelector<HTMLParagraphElement>("#copy-compatibility-status")!;
 const resultMessage = document.querySelector<HTMLDivElement>("#result-message")!;
 const refreshButton = document.querySelector<HTMLButtonElement>("#refresh-status")!;
 const teamsDot = document.querySelector<HTMLSpanElement>("#teams-dot")!;
@@ -57,16 +65,52 @@ const progressFill = document.querySelector<HTMLDivElement>("#progress-fill")!;
 const ffmpegLog = document.querySelector<HTMLPreElement>("#ffmpeg-log")!;
 const supportLink = document.querySelector<HTMLAnchorElement>("#support-link")!;
 const appShell = document.querySelector<HTMLElement>(".app-shell")!;
+const convertTab = document.querySelector<HTMLButtonElement>("#convert-tab")!;
+const liveTab = document.querySelector<HTMLButtonElement>("#live-tab")!;
+const statusTab = document.querySelector<HTMLButtonElement>("#status-tab")!;
+const convertView = document.querySelector<HTMLDivElement>("#convert-view")!;
+const liveView = document.querySelector<HTMLElement>("#live-view")!;
+const statusView = document.querySelector<HTMLElement>("#status-view")!;
+const overallStatusDot = document.querySelector<HTMLSpanElement>("#overall-status-dot")!;
 const appWindow = getCurrentWindow();
 
 let selectedVideo: string | null = null;
 let sourceMode: "local" | "url" = "local";
 let currentStatus: AppStatus | null = null;
 let isInstalling = false;
+let isCheckingCopyCompatibility = false;
+let copyCheckGeneration = 0;
+let copyCompatibility: { sourcePath: string; result: CopyCompatibility } | null = null;
 let diagnosticLines: string[] = [];
 let windowFitFrame: number | null = null;
 let isFittingWindow = false;
 let shouldRefitWindow = false;
+
+function setAppTab(tab: "convert" | "live" | "status") {
+  const isConvert = tab === "convert";
+  const isLive = tab === "live";
+  convertView.hidden = !isConvert;
+  liveView.hidden = !isLive;
+  statusView.hidden = tab !== "status";
+  for (const [button, selected] of [
+    [convertTab, isConvert],
+    [liveTab, isLive],
+    [statusTab, tab === "status"],
+  ] as const) {
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-selected", String(selected));
+  }
+  if (!isLive) stopLiveCameraPreview();
+  if (!isLive) scheduleWindowFit();
+}
+
+function updateOverallStatus() {
+  const ready = currentStatus?.folderExists === true && currentStatus.ffmpegAvailable;
+  overallStatusDot.className = `status-dot ${ready ? "ready" : "missing"}`;
+  statusTab.title = ready
+    ? "Teams folder and FFmpeg are ready"
+    : "Teams folder or FFmpeg needs attention";
+}
 
 function selectedConversionPreset(): ConversionPreset {
   const value = presetSelect.value;
@@ -187,6 +231,15 @@ function updateInstallButton() {
     : isHttpUrl(videoUrlInput.value) && currentStatus?.ytDlpAvailable === true;
   installButton.disabled = isInstalling || !ready ||
     !currentStatus?.ffmpegAvailable || !currentStatus.folderExists;
+  copyInstallButton.disabled = isInstalling || isCheckingCopyCompatibility ||
+    sourceMode !== "local" || !isMp4File(selectedVideo) ||
+    copyCompatibility?.sourcePath !== selectedVideo ||
+    copyCompatibility?.result.compatible !== true ||
+    !currentStatus?.ffmpegAvailable || !currentStatus.folderExists;
+}
+
+function isMp4File(path: string | null): boolean {
+  return path !== null && path.toLowerCase().endsWith(".mp4");
 }
 
 function isHttpUrl(value: string): boolean {
@@ -195,6 +248,67 @@ function isHttpUrl(value: string): boolean {
     return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname);
   } catch {
     return false;
+  }
+}
+
+function setCopyCompatibilityMessage(message: string, isError = false) {
+  copyCompatibilityStatus.textContent = message;
+  copyCompatibilityStatus.classList.toggle("error", isError);
+}
+
+async function checkCopyCompatibility(path: string | null) {
+  const generation = ++copyCheckGeneration;
+  isCheckingCopyCompatibility = false;
+  copyCompatibility = null;
+
+  if (sourceMode !== "local") {
+    setCopyCompatibilityMessage("Copy-only install is available for local MP4 files.");
+    updateInstallButton();
+    return;
+  }
+  if (!path) {
+    setCopyCompatibilityMessage("Select a local MP4 to check whether it can be copied unchanged.");
+    updateInstallButton();
+    return;
+  }
+  if (!isMp4File(path)) {
+    setCopyCompatibilityMessage(
+      "Copy-only install requires an MP4. Use Convert & install for other formats.",
+      true,
+    );
+    updateInstallButton();
+    return;
+  }
+  if (!currentStatus?.ffmpegAvailable) {
+    setCopyCompatibilityMessage(
+      "Cannot check MP4 compatibility because bundled FFmpeg is unavailable.",
+      true,
+    );
+    updateInstallButton();
+    return;
+  }
+
+  isCheckingCopyCompatibility = true;
+  setCopyCompatibilityMessage("Checking the MP4 video codec and first frame…");
+  updateInstallButton();
+  try {
+    const result = await invoke<CopyCompatibility>("check_copy_compatibility", {
+      sourcePath: path,
+    });
+    if (generation !== copyCheckGeneration || selectedVideo !== path || sourceMode !== "local") {
+      return;
+    }
+    copyCompatibility = { sourcePath: path, result };
+    setCopyCompatibilityMessage(result.message, !result.compatible);
+  } catch (error) {
+    if (generation === copyCheckGeneration) {
+      setCopyCompatibilityMessage(`Could not check MP4 compatibility: ${String(error)}`, true);
+    }
+  } finally {
+    if (generation === copyCheckGeneration) {
+      isCheckingCopyCompatibility = false;
+      updateInstallButton();
+    }
   }
 }
 
@@ -218,6 +332,7 @@ function setSourceMode(mode: "local" | "url") {
   resetProgress();
   resultMessage.hidden = true;
   updateInstallButton();
+  void checkCopyCompatibility(selectedVideo);
 }
 
 async function loadStatus() {
@@ -247,11 +362,15 @@ async function loadStatus() {
       ? "Download from a video URL"
       : "Reinstall the app to restore yt-dlp.";
     ytDlpDetail.title = ytDlpDetail.textContent;
+    updateOverallStatus();
     updateInstallButton();
+    void checkCopyCompatibility(selectedVideo);
   } catch (error) {
     currentStatus = null;
+    updateOverallStatus();
     showMessage(`Couldn't check the Teams or FFmpeg setup: ${String(error)}`, true);
     updateInstallButton();
+    void checkCopyCompatibility(selectedVideo);
   } finally {
     refreshButton.disabled = false;
   }
@@ -280,12 +399,16 @@ chooseVideoButton.addEventListener("click", async () => {
     resetProgress();
     resultMessage.hidden = true;
     updateInstallButton();
+    void checkCopyCompatibility(path);
   } catch (error) {
     showMessage(`Couldn't open the video picker: ${String(error)}`, true);
   }
 });
 
 refreshButton.addEventListener("click", () => void loadStatus());
+convertTab.addEventListener("click", () => setAppTab("convert"));
+liveTab.addEventListener("click", () => setAppTab("live"));
+statusTab.addEventListener("click", () => setAppTab("status"));
 localSourceTab.addEventListener("click", () => setSourceMode("local"));
 urlSourceTab.addEventListener("click", () => setSourceMode("url"));
 videoUrlInput.addEventListener("input", updateInstallButton);
@@ -295,11 +418,28 @@ supportLink.addEventListener("click", (event) => {
   void openUrl(supportLink.href).catch((error: unknown) => {
     showMessage(`Couldn't open the support link: ${String(error)}`, true);
   });
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(".external-link, #notices-link")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      void openUrl(link.href).catch((error: unknown) => {
+        showMessage(`Couldn't open the link: ${String(error)}`, true);
+      });
+    });
+  }
 });
 
-installButton.addEventListener("click", async () => {
+async function installVideo(copyOnly: boolean) {
   if (isInstalling || !currentStatus?.folderExists) return;
   if (sourceMode === "local" && !selectedVideo) return;
+  if (
+    copyOnly &&
+    (sourceMode !== "local" ||
+      !isMp4File(selectedVideo) ||
+      copyCompatibility?.sourcePath !== selectedVideo ||
+      copyCompatibility?.result.compatible !== true)
+  ) {
+    return;
+  }
   const sourceUrl = videoUrlInput.value.trim();
   if (sourceMode === "url" && !isHttpUrl(sourceUrl)) {
     showMessage("Enter a valid HTTP or HTTPS video page URL.", true);
@@ -310,49 +450,68 @@ installButton.addEventListener("click", async () => {
     return;
   }
   isInstalling = true;
-  installButton.textContent = "Working…";
+  installButton.disabled = true;
+  copyInstallButton.disabled = true;
+  if (copyOnly) {
+    copyInstallButton.textContent = "Copying…";
+  } else {
+    installButton.textContent = "Working…";
+  }
   updateInstallButton();
   resetProgress();
   updateProgress({
     phase: "starting",
     percent: null,
-    message: sourceMode === "url" ? "Starting yt-dlp download…" : "Starting video conversion…",
+    message: copyOnly
+      ? "Copying the MP4 without conversion…"
+      : sourceMode === "url" ? "Starting yt-dlp download…" : "Starting video conversion…",
     diagnostic: null,
   });
   resultMessage.hidden = true;
   try {
-    const result = await invoke<InstallResult>("convert_and_install", {
-      sourcePath: sourceMode === "local" ? selectedVideo : null,
-      sourceUrl: sourceMode === "url" ? sourceUrl : null,
-      preset: selectedConversionPreset(),
-    });
+    const result = copyOnly
+      ? await invoke<InstallResult>("copy_and_install", { sourcePath: selectedVideo })
+      : await invoke<InstallResult>("convert_and_install", {
+        sourcePath: sourceMode === "local" ? selectedVideo : null,
+        sourceUrl: sourceMode === "url" ? sourceUrl : null,
+        preset: selectedConversionPreset(),
+      });
     const backupMessage = result.backupPath
       ? `Existing file backed up to ${result.backupPath}`
       : "Added as a new Teams background file.";
     updateProgress({
       phase: "completed",
       percent: 100,
-      message: "Background saved to Teams.",
+      message: copyOnly ? "MP4 copied to Teams without conversion." : "Background saved to Teams.",
       diagnostic: null,
     });
     showMessage(
-      `Installed as ${result.targetPath}\n${backupMessage}\nRestart Teams if the change is not visible.`,
+      `${copyOnly ? "Copied as" : "Installed as"} ${result.targetPath}\n${backupMessage}\nRestart Teams if the change is not visible.`,
     );
     await loadStatus();
   } catch (error) {
     updateProgress({
       phase: "failed",
       percent: null,
-      message: "Video processing failed. Tool details are shown below.",
+      message: copyOnly
+        ? "The MP4 could not be copied. Check compatibility and try Convert & install."
+        : "Video processing failed. Tool details are shown below.",
       diagnostic: null,
     });
-    showMessage(`Video download, conversion, or installation failed: ${String(error)}`, true);
+    showMessage(
+      `${copyOnly ? "Video copy or installation" : "Video download, conversion, or installation"} failed: ${String(error)}`,
+      true,
+    );
   } finally {
     isInstalling = false;
     installButton.innerHTML = 'Convert &amp; install <span aria-hidden="true">→</span>';
+    copyInstallButton.textContent = "Copy compatible MP4 & install";
     updateInstallButton();
   }
-});
+}
+
+installButton.addEventListener("click", () => void installVideo(false));
+copyInstallButton.addEventListener("click", () => void installVideo(true));
 
 void listen<ConversionProgress>("conversion-progress", ({ payload }) => {
   if (isInstalling) updateProgress(payload);
@@ -360,11 +519,7 @@ void listen<ConversionProgress>("conversion-progress", ({ payload }) => {
   showMessage(`Couldn't receive conversion progress: ${String(error)}`, true);
 });
 
-const appShellObserver = new ResizeObserver(scheduleWindowFit);
-appShellObserver.observe(appShell);
-window.addEventListener("load", scheduleWindowFit, { once: true });
 void document.fonts.ready.then(scheduleWindowFit);
-scheduleWindowFit();
 
 void loadStatus();
 updatePresetDetails();

@@ -1,3 +1,4 @@
 src-tauri/ffmpeg/ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
 src-tauri/yt-dlp/yt-dlp.exe filter=lfs diff=lfs merge=lfs -text
 src-tauri/ffmpeg/*.dll filter=lfs diff=lfs merge=lfs -text
+src/assets/models/*.onnx filter=lfs diff=lfs merge=lfs -text

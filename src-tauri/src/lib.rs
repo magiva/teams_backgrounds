@@ -14,6 +14,8 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
+mod virtual_camera;
+
 const TEAMS_BACKGROUND_RELATIVE_PATH: &[&str] = &[
     "Packages",
     "MSTeams_8wekyb3d8bbwe",
@@ -38,6 +40,13 @@ struct AppStatus {
 struct InstallResult {
     target_path: String,
     backup_path: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CopyCompatibility {
+    compatible: bool,
+    message: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -217,6 +226,84 @@ fn unique_backup_path(folder: &Path, filename: &str, timestamp: u128) -> PathBuf
         suffix += 1;
     }
     candidate
+}
+
+fn validate_install_target(target: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(target) {
+        Ok(metadata) if metadata.file_type().is_file() => Ok(true),
+        Ok(_) => Err(format!(
+            "The output path is not a regular file: {}",
+            target.display()
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(format!(
+            "Could not inspect the output path {}: {error}",
+            target.display()
+        )),
+    }
+}
+
+fn install_staged_video(
+    folder: &Path,
+    output_filename: &str,
+    temp_path: &Path,
+    timestamp: u128,
+) -> Result<InstallResult, String> {
+    let target = folder.join(output_filename);
+    let target_exists = validate_install_target(&target)?;
+    let backup = if target_exists {
+        let backup_dir = folder.join("Backups");
+        fs::create_dir_all(&backup_dir)
+            .map_err(|error| format!("Could not create the backup folder: {error}"))?;
+        let backup = unique_backup_path(folder, output_filename, timestamp);
+        fs::copy(&target, &backup).map_err(|error| {
+            format!("Could not back up the existing file; it was not changed: {error}")
+        })?;
+        Some(backup)
+    } else {
+        None
+    };
+
+    if target_exists {
+        if let Err(error) = fs::remove_file(&target) {
+            let cleanup_note = remove_temp_file(temp_path)
+                .err()
+                .map(|message| format!(" {message}"))
+                .unwrap_or_default();
+            let backup_note = backup
+                .as_ref()
+                .map(|path| format!(" Its backup is at {}.", path.display()))
+                .unwrap_or_default();
+            return Err(format!(
+                "Could not replace the existing file.{backup_note} {error}.{cleanup_note}"
+            ));
+        }
+    }
+    if let Err(error) = fs::rename(temp_path, &target) {
+        let restore_note = match backup.as_ref() {
+            Some(backup_path) => match fs::copy(backup_path, &target) {
+                Ok(_) => " The original file was restored.".to_string(),
+                Err(restore_error) => format!(
+                    " Automatic restore failed: {restore_error}. Restore it manually from {}.",
+                    backup_path.display()
+                ),
+            },
+            None => String::new(),
+        };
+        let cleanup_result = remove_temp_file(temp_path);
+        let cleanup_note = cleanup_result
+            .err()
+            .map(|message| format!(" {message}"))
+            .unwrap_or_default();
+        return Err(format!(
+            "Could not install the video: {error}.{restore_note}{cleanup_note}"
+        ));
+    }
+
+    Ok(InstallResult {
+        target_path: target.to_string_lossy().into_owned(),
+        backup_path: backup.map(|path| path.to_string_lossy().into_owned()),
+    })
 }
 
 fn parse_timestamp_ms(value: &str) -> Option<u64> {
@@ -758,22 +845,7 @@ fn convert_and_install_file_sync(
         ));
     }
     let target = folder.join(&output_filename);
-    let target_exists = match fs::symlink_metadata(&target) {
-        Ok(metadata) if metadata.file_type().is_file() => true,
-        Ok(_) => {
-            return Err(format!(
-                "The output path is not a regular file: {}",
-                target.display()
-            ));
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => {
-            return Err(format!(
-                "Could not inspect the output path {}: {error}",
-                target.display()
-            ));
-        }
-    };
+    validate_install_target(&target)?;
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -806,58 +878,171 @@ fn convert_and_install_file_sync(
         },
     );
 
-    let backup = if target_exists {
-        let backup_dir = folder.join("Backups");
-        fs::create_dir_all(&backup_dir)
-            .map_err(|error| format!("Could not create the backup folder: {error}"))?;
-        let backup = unique_backup_path(&folder, &output_filename, timestamp);
-        fs::copy(&target, &backup).map_err(|error| {
-            format!("Could not back up the existing file; it was not changed: {error}")
-        })?;
-        Some(backup)
-    } else {
-        None
-    };
+    install_staged_video(&folder, &output_filename, &temp_path, timestamp)
+}
 
-    if target_exists {
-        if let Err(error) = fs::remove_file(&target) {
-            let cleanup_note = remove_temp_file(&temp_path)
-                .err()
-                .map(|message| format!(" {message}"))
-                .unwrap_or_default();
-            let backup_note = backup
-                .as_ref()
-                .map(|path| format!(" Its backup is at {}.", path.display()))
-                .unwrap_or_default();
-            return Err(format!(
-                "Could not replace the existing file.{backup_note} {error}.{cleanup_note}"
-            ));
+fn copy_and_install_file_sync(source: &Path, folder: &Path) -> Result<InstallResult, String> {
+    if !source
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+    {
+        return Err("Copy without conversion is only available for MP4 files.".to_string());
+    }
+    let source_metadata = fs::metadata(source)
+        .map_err(|error| format!("Could not read the selected video: {error}"))?;
+    if !source_metadata.is_file() {
+        return Err("Select a video file, not a folder.".to_string());
+    }
+    if source_metadata.len() == 0 {
+        return Err("The selected MP4 is empty.".to_string());
+    }
+    if !folder.is_dir() {
+        return Err(format!(
+            "The Teams background folder does not exist: {}",
+            folder.display()
+        ));
+    }
+    let output_filename = uploaded_output_filename(source)?;
+    let target = folder.join(&output_filename);
+    validate_install_target(&target)?;
+    let source_path = fs::canonicalize(source)
+        .map_err(|error| format!("Could not resolve the selected video path: {error}"))?;
+    if target.exists() {
+        let target_path = fs::canonicalize(&target)
+            .map_err(|error| format!("Could not resolve the Teams output path: {error}"))?;
+        if source_path == target_path {
+            return Err("This MP4 is already in the Teams background folder.".to_string());
         }
     }
-    if let Err(error) = fs::rename(&temp_path, &target) {
-        let restore_note = match backup.as_ref() {
-            Some(backup_path) => match fs::copy(backup_path, &target) {
-                Ok(_) => " The original file was restored.".to_string(),
-                Err(restore_error) => format!(
-                    " Automatic restore failed: {restore_error}. Restore it manually from {}.",
-                    backup_path.display()
-                ),
-            },
-            None => String::new(),
-        };
-        let cleanup_result = remove_temp_file(&temp_path);
-        let cleanup_note = cleanup_result
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is before the Unix epoch: {error}"))?
+        .as_millis();
+    let temp_path = folder.join(format!(
+        ".teams-background-copy-{}-{timestamp}.tmp.mp4",
+        std::process::id()
+    ));
+    if let Err(error) = fs::copy(source, &temp_path) {
+        let cleanup_note = remove_temp_file(&temp_path)
             .err()
             .map(|message| format!(" {message}"))
             .unwrap_or_default();
         return Err(format!(
-            "Could not install the converted video: {error}.{restore_note}{cleanup_note}"
+            "Could not copy the selected MP4: {error}.{cleanup_note}"
         ));
     }
 
-    Ok(InstallResult {
-        target_path: target.to_string_lossy().into_owned(),
-        backup_path: backup.map(|path| path.to_string_lossy().into_owned()),
+    match install_staged_video(&folder, &output_filename, &temp_path, timestamp) {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            let cleanup_note = remove_temp_file(&temp_path)
+                .err()
+                .map(|message| format!(" {message}"))
+                .unwrap_or_default();
+            Err(format!("{error}{cleanup_note}"))
+        }
+    }
+}
+
+fn parse_copy_compatible_stream(output: &str) -> Result<(), String> {
+    let input_format = output
+        .lines()
+        .find_map(|line| line.strip_prefix("Input #0, "))
+        .and_then(|line| line.split(',').next())
+        .unwrap_or_default();
+    if input_format != "mov" {
+        return Err("The file is not recognized as an MP4-family video.".to_string());
+    }
+
+    let video_stream = output
+        .lines()
+        .find(|line| line.contains(": Video:"))
+        .and_then(|line| line.split_once(": Video:").map(|(_, details)| details))
+        .ok_or("The MP4 does not contain a video stream.")?;
+    let mut fields = video_stream.splitn(2, ',');
+    let codec = fields
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .next()
+        .unwrap_or_default();
+    if !codec.eq_ignore_ascii_case("h264") {
+        return Err(format!(
+            "The video codec is {codec}; copy-only install requires H.264."
+        ));
+    }
+
+    let pixel_format = fields
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .split(|character: char| character == '(' || character.is_whitespace())
+        .next()
+        .unwrap_or_default();
+    if pixel_format != "yuv420p" {
+        return Err(format!(
+            "The pixel format is {pixel_format}; copy-only install requires 8-bit yuv420p."
+        ));
+    }
+
+    Ok(())
+}
+
+fn inspect_copy_compatibility(
+    ffmpeg_path: &Path,
+    source: &Path,
+) -> Result<CopyCompatibility, String> {
+    if !source
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+    {
+        return Ok(CopyCompatibility {
+            compatible: false,
+            message: "Copy-only install is available for MP4 files.".to_string(),
+        });
+    }
+    let metadata = fs::metadata(source)
+        .map_err(|error| format!("Could not read the selected video: {error}"))?;
+    if !metadata.is_file() {
+        return Err("Select a video file, not a folder.".to_string());
+    }
+    if metadata.len() == 0 {
+        return Ok(CopyCompatibility {
+            compatible: false,
+            message: "The selected MP4 is empty.".to_string(),
+        });
+    }
+
+    let output = Command::new(ffmpeg_path)
+        .arg("-hide_banner")
+        .arg("-i")
+        .arg(source)
+        .args(["-map", "0:v:0", "-frames:v", "1", "-f", "null", "NUL"])
+        .output()
+        .map_err(|error| format!("Could not check the MP4 with FFmpeg: {error}"))?;
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    if let Err(message) = parse_copy_compatible_stream(&diagnostics) {
+        return Ok(CopyCompatibility {
+            compatible: false,
+            message,
+        });
+    }
+    if !output.status.success() {
+        return Ok(CopyCompatibility {
+            compatible: false,
+            message: "FFmpeg could not decode the first video frame; use Convert & install."
+                .to_string(),
+        });
+    }
+
+    Ok(CopyCompatibility {
+        compatible: true,
+        message:
+            "H.264 / yuv420p MP4; the first frame decoded. Teams compatibility is not guaranteed."
+                .to_string(),
     })
 }
 
@@ -892,14 +1077,50 @@ async fn convert_and_install(
     .map_err(|error| format!("The conversion task failed: {error}"))?
 }
 
+#[tauri::command]
+async fn check_copy_compatibility(
+    app: AppHandle,
+    source_path: String,
+) -> Result<CopyCompatibility, String> {
+    let ffmpeg_path = bundled_ffmpeg_path(&app)?
+        .ok_or("The bundled FFmpeg files are missing. Reinstall the application.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        inspect_copy_compatibility(&ffmpeg_path, Path::new(&source_path))
+    })
+    .await
+    .map_err(|error| format!("The MP4 compatibility check failed: {error}"))?
+}
+
+#[tauri::command]
+async fn copy_and_install(app: AppHandle, source_path: String) -> Result<InstallResult, String> {
+    let ffmpeg_path = bundled_ffmpeg_path(&app)?
+        .ok_or("The bundled FFmpeg files are missing. Reinstall the application.")?;
+    let folder = background_folder()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let compatibility = inspect_copy_compatibility(&ffmpeg_path, Path::new(&source_path))?;
+        if !compatibility.compatible {
+            return Err(compatibility.message);
+        }
+        copy_and_install_file_sync(Path::new(&source_path), &folder)
+    })
+    .await
+    .map_err(|error| format!("The copy task failed: {error}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(virtual_camera::VirtualCameraState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_app_status,
-            convert_and_install
+            convert_and_install,
+            check_copy_compatibility,
+            copy_and_install,
+            virtual_camera::start_virtual_camera,
+            virtual_camera::stop_virtual_camera,
+            virtual_camera::publish_virtual_camera_frame
         ])
         .run(tauri::generate_context!())
         .expect("error while running Teams Backgrounds");
@@ -908,11 +1129,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        ConversionPreset, append_diagnostic, conversion_settings, ffmpeg_progress_percent,
-        parse_timestamp_ms, parse_yt_dlp_progress, unique_backup_path, uploaded_output_filename,
-        validate_video_url,
+        ConversionPreset, append_diagnostic, conversion_settings, copy_and_install_file_sync,
+        ffmpeg_progress_percent, parse_copy_compatible_stream, parse_timestamp_ms,
+        parse_yt_dlp_progress, unique_backup_path, uploaded_output_filename, validate_video_url,
     };
-    use std::path::Path;
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn test_directory(label: &str) -> PathBuf {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "teams-backgrounds-{label}-{}-{timestamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
 
     #[test]
     fn output_name_uses_uploaded_stem_and_mp4_extension() {
@@ -924,6 +1162,84 @@ mod tests {
     fn backup_path_preserves_mp4_extension() {
         let backup = unique_backup_path(Path::new("Teams"), "preset.mp4", 123);
         assert_eq!(backup.file_name().unwrap(), "preset.123.backup.mp4");
+    }
+
+    #[test]
+    fn copy_install_preserves_mp4_bytes_and_backs_up_replaced_file() {
+        let root = test_directory("copy");
+        let source = root.join("source");
+        let folder = root.join("Teams");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&folder).unwrap();
+        let source_file = source.join("scene.MP4");
+        let target_file = folder.join("scene.mp4");
+        fs::write(&source_file, b"source-mp4-bytes").unwrap();
+        fs::write(&target_file, b"preset-video-bytes").unwrap();
+
+        let result = copy_and_install_file_sync(&source_file, &folder).unwrap();
+
+        assert_eq!(fs::read(&target_file).unwrap(), b"source-mp4-bytes");
+        let backup_path = result.backup_path.unwrap();
+        assert_eq!(fs::read(&backup_path).unwrap(), b"preset-video-bytes");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copy_install_rejects_non_mp4_files_without_changing_destination() {
+        let root = test_directory("copy-reject");
+        let source = root.join("scene.mov");
+        let folder = root.join("Teams");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&source, b"video-bytes").unwrap();
+
+        let error = match copy_and_install_file_sync(&source, &folder) {
+            Err(error) => error,
+            Ok(_) => panic!("a MOV file must not be copied without conversion"),
+        };
+
+        assert!(error.contains("only available for MP4"));
+        assert!(!folder.join("scene.mp4").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copy_compatibility_accepts_mp4_family_h264_yuv420p() {
+        let output = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: h264 (High), yuv420p(tv, progressive), 1920x1080";
+        assert!(parse_copy_compatible_stream(output).is_ok());
+    }
+
+    #[test]
+    fn copy_compatibility_rejects_non_h264_and_high_bit_depth_video() {
+        let hevc = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: hevc, yuv420p(tv), 1920x1080";
+        let ten_bit = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: h264, yuv420p10le(tv), 1920x1080";
+
+        assert!(
+            parse_copy_compatible_stream(hevc)
+                .unwrap_err()
+                .contains("H.264")
+        );
+        assert!(
+            parse_copy_compatible_stream(ten_bit)
+                .unwrap_err()
+                .contains("8-bit yuv420p")
+        );
+    }
+
+    #[test]
+    fn copy_compatibility_rejects_non_mp4_containers_and_missing_video() {
+        let webm = "Input #0, matroska,webm, from 'scene.mp4':\n  Stream #0:0: Video: h264, yuv420p, 1920x1080";
+        let audio_only = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Audio: aac, 48000 Hz";
+
+        assert!(
+            parse_copy_compatible_stream(webm)
+                .unwrap_err()
+                .contains("MP4-family")
+        );
+        assert!(
+            parse_copy_compatible_stream(audio_only)
+                .unwrap_err()
+                .contains("video stream")
+        );
     }
 
     #[test]
