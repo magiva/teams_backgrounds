@@ -24,6 +24,22 @@ const TEAMS_BACKGROUND_RELATIVE_PATH: &[&str] = &[
     "MSTeams",
     "Backgrounds",
 ];
+const BUILT_IN_ANIMATED_SLOTS: &[&str] = &[
+    "blueSparklesHolidayAnimated_v=0.1.mp4",
+    "feelingDreamy2Animated_v=0.1.mp4",
+    "feelingDreamy4Animated_v=0.1.mp4",
+    "feelingDreamy5Animated_v=0.2.mp4",
+    "feelingDreamy7Animated_v=0.1.mp4",
+    "holidayLightsAnimated_v=0.1.mp4",
+];
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Mp4CatalogueEntry {
+    name: String,
+    id: String,
+    target_filename: String,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,17 +88,19 @@ struct ConversionSettings {
 }
 
 fn conversion_settings(preset: ConversionPreset) -> ConversionSettings {
+    // Teams' animated-background workaround is stable at this fixed 16:9 target.
+    // Keep every preset silent and 30 fps; only encoding size/quality differs.
     match preset {
         ConversionPreset::Fast => ConversionSettings {
-            video_filter: "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+            video_filter: "scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
             video_bitrate: "4M",
         },
         ConversionPreset::Balanced => ConversionSettings {
-            video_filter: "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+            video_filter: "scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
             video_bitrate: "8M",
         },
         ConversionPreset::Quality => ConversionSettings {
-            video_filter: "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
+            video_filter: "scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30",
             video_bitrate: "12M",
         },
     }
@@ -97,11 +115,87 @@ fn emit_conversion_progress(app: &AppHandle, progress: ConversionProgress) {
 fn background_folder() -> Result<PathBuf, String> {
     let local_app_data =
         env::var_os("LOCALAPPDATA").ok_or("Windows LOCALAPPDATA is not available.")?;
-    let mut path = PathBuf::from(local_app_data);
+    let app_data = env::var_os("APPDATA");
+
+    let mut candidates = Vec::new();
+    let mut new_teams_folder = PathBuf::from(&local_app_data);
     for component in TEAMS_BACKGROUND_RELATIVE_PATH {
-        path.push(component);
+        new_teams_folder.push(component);
     }
-    Ok(path)
+    candidates.push(new_teams_folder.clone());
+    candidates.push(new_teams_folder.join("Uploads"));
+
+    if let Some(app_data) = app_data {
+        let app_data = PathBuf::from(app_data);
+        candidates.push(app_data.join("Microsoft").join("Teams").join("Backgrounds"));
+        candidates.push(
+            app_data
+                .join("Microsoft")
+                .join("Teams")
+                .join("Backgrounds")
+                .join("Uploads"),
+        );
+        candidates.push(
+            PathBuf::from(&local_app_data)
+                .join("Microsoft")
+                .join("Teams")
+                .join("Backgrounds"),
+        );
+        candidates.push(
+            PathBuf::from(&local_app_data)
+                .join("Microsoft")
+                .join("Teams")
+                .join("Backgrounds")
+                .join("Uploads"),
+        );
+    }
+
+    let mut best: Option<(i64, PathBuf)> = None;
+    for candidate in candidates {
+        if !candidate.is_dir() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&candidate) else {
+            continue;
+        };
+        let mut mp4_count = 0i64;
+        let mut thumb_count = 0i64;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            match path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .unwrap_or_default()
+                .to_lowercase()
+                .as_str()
+            {
+                "mp4" => mp4_count += 1,
+                "png" | "jpg" | "jpeg" | "webp" => thumb_count += 1,
+                _ => {}
+            }
+        }
+        if mp4_count == 0 {
+            continue;
+        }
+        let mut score = mp4_count * 100 + thumb_count * 20;
+        if candidate.to_string_lossy().contains("MSTeams") {
+            score += 5;
+        }
+        if candidate.to_string_lossy().contains("Packages") {
+            score += 5;
+        }
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
+            best = Some((score, candidate));
+        }
+    }
+
+    Ok(best.map(|(_, path)| path).unwrap_or(new_teams_folder))
 }
 
 fn bundled_ffmpeg_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
@@ -211,6 +305,52 @@ fn uploaded_output_filename(source: &Path) -> Result<String, String> {
         .filter(|name| !name.is_empty())
         .ok_or("Could not determine the selected video's filename.")?;
     Ok(format!("{stem}.mp4"))
+}
+
+#[tauri::command]
+async fn get_local_mp4_tiles() -> Result<Vec<Mp4CatalogueEntry>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let folder = background_folder()?;
+        if !folder.is_dir() {
+            return Err(format!(
+                "The Teams background folder does not exist: {}",
+                folder.display()
+            ));
+        }
+        let mut entries = fs::read_dir(&folder)
+            .map_err(|error| format!("Could not scan Teams MP4 backgrounds: {error}"))?
+            .filter_map(|item| item.ok())
+            .filter_map(|item| {
+                let path = item.path();
+                if !path.is_file()
+                    || !path
+                        .extension()
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+                {
+                    return None;
+                }
+                let filename = path.file_name()?.to_string_lossy().into_owned();
+                if !BUILT_IN_ANIMATED_SLOTS.contains(&filename.as_str()) {
+                    return None;
+                }
+                let stem = path
+                    .file_stem()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or("background")
+                    .to_string();
+                Some(Mp4CatalogueEntry {
+                    id: filename.clone(),
+                    name: stem,
+                    target_filename: filename,
+                })
+            })
+            .collect::<Vec<_>>();
+        entries.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+        Ok(entries)
+    })
+    .await
+    .map_err(|error| format!("The Teams MP4 scan task failed: {error}"))?
 }
 
 fn unique_backup_path(folder: &Path, filename: &str, timestamp: u128) -> PathBuf {
@@ -800,6 +940,7 @@ fn convert_and_install_sync(
     ffmpeg_path: &Path,
     yt_dlp_path: Option<&Path>,
     preset: ConversionPreset,
+    target_filename: Option<String>,
 ) -> Result<InstallResult, String> {
     let (source, download_directory) = match (source_path, source_url) {
         (Some(source_path), None) => (PathBuf::from(source_path), None),
@@ -812,7 +953,13 @@ fn convert_and_install_sync(
         }
         _ => return Err("Choose exactly one video file or video URL.".to_string()),
     };
-    let result = convert_and_install_file_sync(app, &source, ffmpeg_path, preset);
+    let result = convert_and_install_file_sync(
+        app,
+        &source,
+        ffmpeg_path,
+        preset,
+        target_filename.as_deref(),
+    );
     if let Some(directory) = download_directory {
         if let Err(cleanup_error) = remove_temp_dir(&directory) {
             return match result {
@@ -829,13 +976,16 @@ fn convert_and_install_file_sync(
     source: &Path,
     ffmpeg_path: &Path,
     preset: ConversionPreset,
+    target_filename: Option<&str>,
 ) -> Result<InstallResult, String> {
     let source_metadata = fs::metadata(&source)
         .map_err(|error| format!("Could not read the selected video: {error}"))?;
     if !source_metadata.is_file() {
         return Err("Select a video file, not a folder.".to_string());
     }
-    let output_filename = uploaded_output_filename(&source)?;
+    let output_filename = target_filename
+        .map(str::to_string)
+        .unwrap_or(uploaded_output_filename(&source)?);
 
     let folder = background_folder()?;
     if !folder.is_dir() {
@@ -881,7 +1031,11 @@ fn convert_and_install_file_sync(
     install_staged_video(&folder, &output_filename, &temp_path, timestamp)
 }
 
-fn copy_and_install_file_sync(source: &Path, folder: &Path) -> Result<InstallResult, String> {
+fn copy_and_install_file_sync(
+    source: &Path,
+    folder: &Path,
+    target_filename: Option<&str>,
+) -> Result<InstallResult, String> {
     if !source
         .extension()
         .and_then(|extension| extension.to_str())
@@ -903,7 +1057,9 @@ fn copy_and_install_file_sync(source: &Path, folder: &Path) -> Result<InstallRes
             folder.display()
         ));
     }
-    let output_filename = uploaded_output_filename(source)?;
+    let output_filename = target_filename
+        .map(str::to_string)
+        .unwrap_or(uploaded_output_filename(source)?);
     let target = folder.join(&output_filename);
     validate_install_target(&target)?;
     let source_path = fs::canonicalize(source)
@@ -986,6 +1142,12 @@ fn parse_copy_compatible_stream(output: &str) -> Result<(), String> {
             "The pixel format is {pixel_format}; copy-only install requires 8-bit yuv420p."
         ));
     }
+    if !video_stream.contains("640x360") {
+        return Err("The video resolution is not 640x360; use Convert & install.".to_string());
+    }
+    if !video_stream.contains("30 fps") && !video_stream.contains("30 tbr") {
+        return Err("The video frame rate is not 30 fps; use Convert & install.".to_string());
+    }
 
     Ok(())
 }
@@ -1041,7 +1203,7 @@ fn inspect_copy_compatibility(
     Ok(CopyCompatibility {
         compatible: true,
         message:
-            "H.264 / yuv420p MP4; the first frame decoded. Teams compatibility is not guaranteed."
+            "H.264 / yuv420p MP4 at 640×360, 30 fps; the first frame decoded. Audio is allowed."
                 .to_string(),
     })
 }
@@ -1052,6 +1214,7 @@ async fn convert_and_install(
     source_path: Option<String>,
     source_url: Option<String>,
     preset: ConversionPreset,
+    target_filename: Option<String>,
 ) -> Result<InstallResult, String> {
     let ffmpeg_path = bundled_ffmpeg_path(&app)?
         .ok_or("The bundled FFmpeg files are missing. Reinstall the application.")?;
@@ -1063,7 +1226,7 @@ async fn convert_and_install(
     } else {
         None
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         convert_and_install_sync(
             &app,
             source_path,
@@ -1071,10 +1234,12 @@ async fn convert_and_install(
             &ffmpeg_path,
             yt_dlp_path.as_deref(),
             preset,
+            target_filename,
         )
     })
     .await
-    .map_err(|error| format!("The conversion task failed: {error}"))?
+    .map_err(|error| format!("The conversion task failed: {error}"))??;
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1092,19 +1257,24 @@ async fn check_copy_compatibility(
 }
 
 #[tauri::command]
-async fn copy_and_install(app: AppHandle, source_path: String) -> Result<InstallResult, String> {
+async fn copy_and_install(
+    app: AppHandle,
+    source_path: String,
+    target_filename: Option<String>,
+) -> Result<InstallResult, String> {
     let ffmpeg_path = bundled_ffmpeg_path(&app)?
         .ok_or("The bundled FFmpeg files are missing. Reinstall the application.")?;
     let folder = background_folder()?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let compatibility = inspect_copy_compatibility(&ffmpeg_path, Path::new(&source_path))?;
         if !compatibility.compatible {
             return Err(compatibility.message);
         }
-        copy_and_install_file_sync(Path::new(&source_path), &folder)
+        copy_and_install_file_sync(Path::new(&source_path), &folder, target_filename.as_deref())
     })
     .await
-    .map_err(|error| format!("The copy task failed: {error}"))?
+    .map_err(|error| format!("The copy task failed: {error}"))??;
+    Ok(result)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1115,6 +1285,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_app_status,
+            get_local_mp4_tiles,
             convert_and_install,
             check_copy_compatibility,
             copy_and_install,
@@ -1176,7 +1347,7 @@ mod tests {
         fs::write(&source_file, b"source-mp4-bytes").unwrap();
         fs::write(&target_file, b"preset-video-bytes").unwrap();
 
-        let result = copy_and_install_file_sync(&source_file, &folder).unwrap();
+        let result = copy_and_install_file_sync(&source_file, &folder, None).unwrap();
 
         assert_eq!(fs::read(&target_file).unwrap(), b"source-mp4-bytes");
         let backup_path = result.backup_path.unwrap();
@@ -1192,7 +1363,7 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(&source, b"video-bytes").unwrap();
 
-        let error = match copy_and_install_file_sync(&source, &folder) {
+        let error = match copy_and_install_file_sync(&source, &folder, None) {
             Err(error) => error,
             Ok(_) => panic!("a MOV file must not be copied without conversion"),
         };
@@ -1204,14 +1375,14 @@ mod tests {
 
     #[test]
     fn copy_compatibility_accepts_mp4_family_h264_yuv420p() {
-        let output = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: h264 (High), yuv420p(tv, progressive), 1920x1080";
+        let output = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: h264 (High), yuv420p(tv, progressive), 640x360, 30 fps";
         assert!(parse_copy_compatible_stream(output).is_ok());
     }
 
     #[test]
     fn copy_compatibility_rejects_non_h264_and_high_bit_depth_video() {
-        let hevc = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: hevc, yuv420p(tv), 1920x1080";
-        let ten_bit = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: h264, yuv420p10le(tv), 1920x1080";
+        let hevc = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: hevc, yuv420p(tv), 640x360, 30 fps";
+        let ten_bit = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: h264, yuv420p10le(tv), 640x360, 30 fps";
 
         assert!(
             parse_copy_compatible_stream(hevc)
@@ -1227,19 +1398,19 @@ mod tests {
 
     #[test]
     fn copy_compatibility_rejects_non_mp4_containers_and_missing_video() {
-        let webm = "Input #0, matroska,webm, from 'scene.mp4':\n  Stream #0:0: Video: h264, yuv420p, 1920x1080";
-        let audio_only = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Audio: aac, 48000 Hz";
+        let webm = "Input #0, matroska,webm, from 'scene.mp4':\n  Stream #0:0: Video: h264, yuv420p, 640x360, 30 fps";
 
         assert!(
             parse_copy_compatible_stream(webm)
                 .unwrap_err()
                 .contains("MP4-family")
         );
-        assert!(
-            parse_copy_compatible_stream(audio_only)
-                .unwrap_err()
-                .contains("video stream")
-        );
+    }
+
+    #[test]
+    fn copy_compatibility_allows_audio_in_valid_mp4() {
+        let with_audio = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'scene.mp4':\n  Stream #0:0: Video: h264 (High), yuv420p(tv, progressive), 640x360, 30 fps\n  Stream #0:1: Audio: aac, 48000 Hz";
+        assert!(parse_copy_compatible_stream(with_audio).is_ok());
     }
 
     #[test]
@@ -1284,13 +1455,13 @@ mod tests {
     #[test]
     fn conversion_presets_select_the_documented_encoding_targets() {
         let fast = conversion_settings(ConversionPreset::Fast);
-        assert!(fast.video_filter.contains("min(1920,iw)"));
-        assert!(!fast.video_filter.contains("fps=30"));
+        assert!(fast.video_filter.contains("640:360"));
+        assert!(fast.video_filter.contains("fps=30"));
         assert_eq!(fast.video_bitrate, "4M");
 
         let balanced = conversion_settings(ConversionPreset::Balanced);
         assert!(balanced.video_filter.contains("fps=30"));
-        assert!(balanced.video_filter.contains("pad=1920:1080"));
+        assert!(balanced.video_filter.contains("pad=640:360"));
         assert_eq!(balanced.video_bitrate, "8M");
 
         let quality = conversion_settings(ConversionPreset::Quality);

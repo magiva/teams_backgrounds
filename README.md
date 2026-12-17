@@ -17,17 +17,17 @@ Download and run the Windows installer from the [latest release](https://github.
 3. Choose **Convert & install** to normalize the video, or **Copy compatible MP4 & install** to install a compatible MP4 as-is without re-encoding.
 4. Restart Teams if the background does not appear.
 
-The copy-only option checks that a local `.mp4` contains H.264 video in `yuv420p` and that FFmpeg can decode its first frame. If those checks pass, the app copies the file unchanged; it does not re-encode or check every frame. Teams' MP4 support is undocumented, so this is a compatibility check, not a guarantee. Other formats or codecs should use **Convert & install**. The app saves the MP4 using the video's filename (or downloaded title). If that filename already exists in the Teams folder, the original is backed up before replacement.
+The copy-only option checks that a local `.mp4` is H.264 video in `yuv420p` at exactly 640×360 and 30 fps, and that FFmpeg can decode its first frame. Audio streams are allowed and remain unchanged. If those checks pass, the app copies the file unchanged; it does not re-encode or check every frame. Teams' MP4 support is undocumented, so this is a compatibility check, not a guarantee. Other formats or dimensions should use **Convert & install**. The app saves the MP4 using the video's filename (or downloaded title). If that filename already exists in the Teams folder, the original is backed up before replacement.
 
 ### Conversion presets
 
 | Preset | Output target | Best for |
 | --- | --- | --- |
-| **Fast** | Up to 1920×1080 without upscaling; keeps the source frame rate; 4 Mbps | Smaller or quicker conversions, especially for low-resolution video |
-| **Balanced** (default) | 1920×1080 canvas; 30 fps; 8 Mbps | A consistent 16:9 output that fits without cropping |
-| **Quality** | 1920×1080 canvas; 30 fps; 12 Mbps | Higher bitrate where the source has enough detail |
+| **Fast** | 640×360 canvas; 30 fps; 4 Mbps | Smaller or quicker conversions |
+| **Balanced** (default) | 640×360 canvas; 30 fps; 8 Mbps | A consistent Teams-compatible 16:9 output |
+| **Quality** | 640×360 canvas; 30 fps; 12 Mbps | Higher bitrate where the source has enough detail |
 
-All presets encode H.264 MP4 with `yuv420p` and remove audio. Balanced and Quality preserve the source aspect ratio and pad unused space to fit a 16:9 canvas. Fast preserves the source frame rate and does not upscale small videos; its output dimensions may not be 16:9. The bitrate is a target, not a guarantee of output file size or conversion time.
+All presets encode silent H.264 MP4 video with `yuv420p` at exactly 640×360 and 30 fps. The source aspect ratio is preserved and unused space is padded to fit the 16:9 canvas. The bitrate is a target, not a guarantee of output file size or conversion time.
 
 The app tries NVIDIA NVENC hardware encoding first, then falls back to Windows Media Foundation. Hardware, source resolution, frame rate, duration, and the selected preset all affect conversion speed. The bundled FFmpeg build does not use GPL-only `libx264`.
 

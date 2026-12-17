@@ -49,7 +49,7 @@ Sources:
 - FFmpeg runs as a hidden Windows child process with piped progress and diagnostic streams. The backend parses `-progress pipe:1` output and the input duration, then reports progress and FFmpeg warning/error lines to the UI over Tauri events.
 - yt-dlp runs hidden with `--ignore-config` and `--no-playlist`, saves into a unique temporary directory, reports download progress, and captures warning/error output. The temporary directory is removed after conversion or a download failure.
 - Conversion/download failures display the tool exit code and diagnostic tail in the UI; warnings and errors are also streamed into the visible processing log.
-- FFmpeg outputs H.264 in an MP4 container, `yuv420p`, 30 fps, no audio, and a padded 1920x1080 canvas.
+- FFmpeg outputs H.264 in an MP4 container, `yuv420p`, exactly 640×360, 30 fps, no audio, and a padded 16:9 canvas.
 - H.264 is encoded with NVIDIA NVENC (`h264_nvenc`) first, with Windows Media Foundation (`h264_mf`) fallback. The bundled LGPL FFmpeg shared build lacks GPL-only `libx264`.
 - If an output file with the upload's name already exists, the backend copies it to a uniquely timestamped file in the Teams folder's `Backups` subfolder. If installation fails after removal, it attempts to restore the original and reports restoration failures.
 - FFmpeg is bundled in `src-tauri/ffmpeg` with its required DLLs and license. Tauri NSIS resources install it under the app's `ffmpeg` directory; the app resolves the bundled path through the Tauri resource directory. In development, it falls back to `src-tauri/ffmpeg/ffmpeg.exe`.
@@ -82,7 +82,7 @@ Sources:
 - `cargo fmt --check` passed.
 - `cargo test` passed (7 Rust tests, including URL validation and yt-dlp progress parsing).
 - A local HTTP server smoke test verified the bundled yt-dlp download arguments, output-path reporting, and temporary workspace behavior.
-- The bundled FFmpeg successfully encoded synthetic inputs with NVENC and Media Foundation as 1920x1080, `yuv420p`, 30 fps MP4.
+- The bundled FFmpeg successfully encoded synthetic inputs with NVENC and Media Foundation as 640x360, `yuv420p`, 30 fps MP4.
 - A controlled 10-second synthetic clip encoded in 2.21s with NVENC and 2.83s with Media Foundation; enabling FFmpeg progress reporting did not add measurable overhead (4.73s without versus 4.08s with progress in a separate run).
 - The generated NSIS installer was installed to a temporary path. It contained FFmpeg and every required DLL; the installed FFmpeg ran and encoded an H.264 MP4. The temporary app install was removed.
 

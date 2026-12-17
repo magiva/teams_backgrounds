@@ -1,6 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { currentMonitor, getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { stopLiveCameraPreview } from "./live-camera";
@@ -21,6 +20,12 @@ type InstallResult = {
 type CopyCompatibility = {
   compatible: boolean;
   message: string;
+};
+
+type Mp4CatalogueEntry = {
+  name: string;
+  id: string;
+  targetFilename: string;
 };
 
 type ConversionProgress = {
@@ -64,7 +69,12 @@ const progressTrack = document.querySelector<HTMLDivElement>("#progress-track")!
 const progressFill = document.querySelector<HTMLDivElement>("#progress-fill")!;
 const ffmpegLog = document.querySelector<HTMLPreElement>("#ffmpeg-log")!;
 const supportLink = document.querySelector<HTMLAnchorElement>("#support-link")!;
-const appShell = document.querySelector<HTMLElement>(".app-shell")!;
+const mp4CatalogueButton =
+  document.querySelector<HTMLButtonElement>("#read-mp4-catalogue")!;
+const mp4CatalogueStatus =
+  document.querySelector<HTMLParagraphElement>("#mp4-catalogue-status")!;
+const mp4TileGrid =
+  document.querySelector<HTMLDivElement>("#mp4-tile-grid")!;
 const convertTab = document.querySelector<HTMLButtonElement>("#convert-tab")!;
 const liveTab = document.querySelector<HTMLButtonElement>("#live-tab")!;
 const statusTab = document.querySelector<HTMLButtonElement>("#status-tab")!;
@@ -72,8 +82,6 @@ const convertView = document.querySelector<HTMLDivElement>("#convert-view")!;
 const liveView = document.querySelector<HTMLElement>("#live-view")!;
 const statusView = document.querySelector<HTMLElement>("#status-view")!;
 const overallStatusDot = document.querySelector<HTMLSpanElement>("#overall-status-dot")!;
-const appWindow = getCurrentWindow();
-
 let selectedVideo: string | null = null;
 let sourceMode: "local" | "url" = "local";
 let currentStatus: AppStatus | null = null;
@@ -82,10 +90,8 @@ let isCheckingCopyCompatibility = false;
 let copyCheckGeneration = 0;
 let copyCompatibility: { sourcePath: string; result: CopyCompatibility } | null = null;
 let diagnosticLines: string[] = [];
-let windowFitFrame: number | null = null;
-let isFittingWindow = false;
-let shouldRefitWindow = false;
-
+let mp4CatalogueEntries: Mp4CatalogueEntry[] = [];
+let selectedMp4Tile: Mp4CatalogueEntry | null = null;
 function setAppTab(tab: "convert" | "live" | "status") {
   const isConvert = tab === "convert";
   const isLive = tab === "live";
@@ -101,7 +107,6 @@ function setAppTab(tab: "convert" | "live" | "status") {
     button.setAttribute("aria-selected", String(selected));
   }
   if (!isLive) stopLiveCameraPreview();
-  if (!isLive) scheduleWindowFit();
 }
 
 function updateOverallStatus() {
@@ -120,62 +125,11 @@ function selectedConversionPreset(): ConversionPreset {
 
 function updatePresetDetails() {
   const details: Record<ConversionPreset, string> = {
-    fast: "Up to 1080p · no upscaling · source frame rate · 4 Mbps",
-    balanced: "1920×1080 canvas · 30 fps · 8 Mbps · padded to fit",
-    quality: "1920×1080 canvas · 30 fps · 12 Mbps · padded to fit",
+    fast: "640×360 canvas · 30 fps · 4 Mbps · padded to fit",
+    balanced: "640×360 canvas · 30 fps · 8 Mbps · padded to fit",
+    quality: "640×360 canvas · 30 fps · 12 Mbps · padded to fit",
   };
   presetDetails.textContent = details[selectedConversionPreset()];
-}
-
-function scheduleWindowFit() {
-  if (windowFitFrame !== null) return;
-  windowFitFrame = requestAnimationFrame(() => {
-    windowFitFrame = null;
-    void fitWindowToContent();
-  });
-}
-
-async function fitWindowToContent() {
-  if (isFittingWindow) {
-    shouldRefitWindow = true;
-    return;
-  }
-  isFittingWindow = true;
-  try {
-    const monitor = await currentMonitor();
-    const workArea = monitor?.workArea.size.toLogical(monitor.scaleFactor);
-    const availableWidth = Math.max(
-      1,
-      Math.floor((workArea?.width ?? window.screen.availWidth) - 32),
-    );
-    const availableHeight = Math.max(
-      1,
-      Math.floor((workArea?.height ?? window.screen.availHeight) - 56),
-    );
-    const horizontalGutter = window.innerWidth <= 640 ? 28 : 48;
-    const width = Math.min(
-      Math.ceil(appShell.getBoundingClientRect().width + horizontalGutter),
-      availableWidth,
-    );
-    const height = Math.min(
-      Math.ceil(document.documentElement.scrollHeight),
-      availableHeight,
-    );
-    const scaleFactor = monitor?.scaleFactor ?? window.devicePixelRatio;
-    const currentSize = (await appWindow.innerSize()).toLogical(scaleFactor);
-    if (Math.abs(currentSize.width - width) > 1 || Math.abs(currentSize.height - height) > 1) {
-      await appWindow.setSize(new LogicalSize(width, height));
-      await appWindow.center();
-    }
-  } catch (error) {
-    showMessage(`Couldn't resize the window to fit its content: ${String(error)}`, true);
-  } finally {
-    isFittingWindow = false;
-    if (shouldRefitWindow) {
-      shouldRefitWindow = false;
-      scheduleWindowFit();
-    }
-  }
 }
 
 function resetProgress() {
@@ -289,7 +243,7 @@ async function checkCopyCompatibility(path: string | null) {
   }
 
   isCheckingCopyCompatibility = true;
-  setCopyCompatibilityMessage("Checking the MP4 video codec and first frame…");
+  setCopyCompatibilityMessage("Checking the MP4 codec, dimensions, frame rate, and first frame…");
   updateInstallButton();
   try {
     const result = await invoke<CopyCompatibility>("check_copy_compatibility", {
@@ -321,11 +275,12 @@ function setSourceMode(mode: "local" | "url") {
   localSourceTab.setAttribute("aria-pressed", String(mode === "local"));
   urlSourceTab.setAttribute("aria-pressed", String(mode === "url"));
   if (mode === "url") {
-    outputFilenameLabel.textContent = "Based on downloaded video title";
+    outputFilenameLabel.textContent =
+      selectedMp4Tile?.targetFilename ?? "Based on downloaded video title";
   } else if (selectedVideo) {
-    const filename = selectedVideo.split(/[\\/]/).pop() ?? selectedVideo;
-    const extensionStart = filename.lastIndexOf(".");
-    outputFilenameLabel.textContent = `${extensionStart > 0 ? filename.slice(0, extensionStart) : filename}.mp4`;
+    outputFilenameLabel.textContent =
+      selectedMp4Tile?.targetFilename ??
+      `${(selectedVideo.split(/[\\/]/).pop() ?? selectedVideo).replace(/\.[^.]+$/, "")}.mp4`;
   } else {
     outputFilenameLabel.textContent = "—";
   }
@@ -373,6 +328,7 @@ async function loadStatus() {
     void checkCopyCompatibility(selectedVideo);
   } finally {
     refreshButton.disabled = false;
+    if (!mp4CatalogueButton.disabled) mp4CatalogueButton.click();
   }
 }
 
@@ -395,7 +351,8 @@ chooseVideoButton.addEventListener("click", async () => {
     const outputStem = extensionStart > 0
       ? uploadedFilename.slice(0, extensionStart)
       : uploadedFilename;
-    outputFilenameLabel.textContent = `${outputStem}.mp4`;
+    outputFilenameLabel.textContent =
+      selectedMp4Tile?.targetFilename ?? `${outputStem}.mp4`;
     resetProgress();
     resultMessage.hidden = true;
     updateInstallButton();
@@ -406,8 +363,83 @@ chooseVideoButton.addEventListener("click", async () => {
 });
 
 refreshButton.addEventListener("click", () => void loadStatus());
+mp4CatalogueButton.addEventListener("click", async () => {
+  mp4CatalogueButton.disabled = true;
+  mp4CatalogueStatus.textContent = "Reading the Teams MP4 catalogue…";
+  try {
+    mp4CatalogueEntries = await invoke<Mp4CatalogueEntry[]>("get_local_mp4_tiles");
+    mp4TileGrid.replaceChildren();
+    if (mp4CatalogueEntries.length === 0) {
+      mp4CatalogueStatus.textContent =
+        "No installed animated Teams slot videos were found.";
+      selectedMp4Tile = null;
+      return;
+    }
+    for (const entry of mp4CatalogueEntries) {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "mp4-tile";
+      tile.dataset.filename = entry.targetFilename;
+      tile.setAttribute("aria-label", `Replace ${entry.name}`);
+
+      const video = document.createElement("video");
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      video.controls = false;
+      if (currentStatus?.backgroundFolder) {
+        video.src = convertFileSrc(
+          `${currentStatus.backgroundFolder}\\${entry.targetFilename}`,
+        );
+      }
+
+      const label = document.createElement("span");
+      label.className = "mp4-tile-label";
+      label.textContent = entry.name;
+      tile.append(video, label);
+
+      tile.addEventListener("mouseenter", () => {
+        void video.play().catch(() => {});
+      });
+      tile.addEventListener("mouseleave", () => {
+        video.pause();
+        video.currentTime = 0;
+      });
+      tile.addEventListener("focus", () => {
+        void video.play().catch(() => {});
+      });
+      tile.addEventListener("blur", () => video.pause());
+      tile.addEventListener("click", () => selectMp4Tile(entry));
+
+      mp4TileGrid.append(tile);
+    }
+    mp4CatalogueStatus.textContent =
+      `Found ${mp4CatalogueEntries.length} animated Teams slot${mp4CatalogueEntries.length === 1 ? "" : "s"}.`;
+  } catch (error) {
+    mp4CatalogueStatus.textContent = `Could not read the Teams MP4 catalogue: ${String(error)}`;
+  } finally {
+    mp4CatalogueButton.disabled = false;
+  }
+});
+function selectMp4Tile(entry: Mp4CatalogueEntry) {
+  selectedMp4Tile = entry;
+  for (const tile of mp4TileGrid.querySelectorAll<HTMLButtonElement>(".mp4-tile")) {
+    tile.classList.toggle("selected", tile.dataset.filename === entry.targetFilename);
+  }
+  outputFilenameLabel.textContent =
+    selectedMp4Tile?.targetFilename ?? (
+      selectedVideo
+        ? `${(selectedVideo.split(/[\\/]/).pop() ?? "background").replace(/\.[^.]+$/, "")}.mp4`
+        : "—"
+    );
+  mp4CatalogueStatus.textContent = selectedMp4Tile
+    ? `Replacement target: ${selectedMp4Tile.targetFilename}`
+    : "No MP4 tile selected.";
+  updateInstallButton();
+}
 convertTab.addEventListener("click", () => setAppTab("convert"));
-liveTab.addEventListener("click", () => setAppTab("live"));
+liveTab.addEventListener("click", () => {});
 statusTab.addEventListener("click", () => setAppTab("status"));
 localSourceTab.addEventListener("click", () => setSourceMode("local"));
 urlSourceTab.addEventListener("click", () => setSourceMode("url"));
@@ -470,11 +502,15 @@ async function installVideo(copyOnly: boolean) {
   resultMessage.hidden = true;
   try {
     const result = copyOnly
-      ? await invoke<InstallResult>("copy_and_install", { sourcePath: selectedVideo })
+      ? await invoke<InstallResult>("copy_and_install", {
+        sourcePath: selectedVideo,
+        targetFilename: selectedMp4Tile?.targetFilename ?? null,
+      })
       : await invoke<InstallResult>("convert_and_install", {
         sourcePath: sourceMode === "local" ? selectedVideo : null,
         sourceUrl: sourceMode === "url" ? sourceUrl : null,
         preset: selectedConversionPreset(),
+        targetFilename: selectedMp4Tile?.targetFilename ?? null,
       });
     const backupMessage = result.backupPath
       ? `Existing file backed up to ${result.backupPath}`
@@ -518,8 +554,6 @@ void listen<ConversionProgress>("conversion-progress", ({ payload }) => {
 }).catch((error: unknown) => {
   showMessage(`Couldn't receive conversion progress: ${String(error)}`, true);
 });
-
-void document.fonts.ready.then(scheduleWindowFit);
 
 void loadStatus();
 updatePresetDetails();
