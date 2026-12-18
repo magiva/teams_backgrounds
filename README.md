@@ -10,8 +10,8 @@ The app bundles FFmpeg and yt-dlp, so you do not need to install or configure ei
 
 Download either package from [the latest release](https://github.com/magiva/teams_backgrounds/releases/latest):
 
-- **Windows installer** (`Teams.Backgrounds_0.2.4_x64-setup.exe`) installs the app and bundled tools.
-- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.4.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` and `yt-dlp` folders intact. It does not include the paused Live camera/virtual-camera feature.
+- **Windows installer** (`Teams.Backgrounds_0.2.5_x64-setup.exe`) installs the app and bundled tools.
+- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.5.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` and `yt-dlp` folders intact. It does not include the paused Live camera/virtual-camera feature.
 
 The app is for Windows 10 and later.
 

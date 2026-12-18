@@ -366,21 +366,34 @@ async fn check_for_update() -> Result<UpdateStatus, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let client = reqwest::blocking::Client::builder()
             .user_agent("Teams-Backgrounds-Updater")
+            .timeout(std::time::Duration::from_secs(10))
             .build()
             .map_err(|error| format!("Could not initialize the update checker: {error}"))?;
-        let response = client
-            .get(GITHUB_LATEST_RELEASE_URL)
-            .send()
-            .map_err(|error| format!("Could not check GitHub releases: {error}"))?;
-        if !response.status().is_success() {
-            return Err(format!(
-                "GitHub latest-release request returned HTTP {}.",
-                response.status()
-            ));
-        }
-        let release: GitHubRelease = response
-            .json()
-            .map_err(|error| format!("Could not decode the latest GitHub release: {error}"))?;
+        let latest_response = client.get(GITHUB_LATEST_RELEASE_URL).send();
+        let release: GitHubRelease = match latest_response {
+            Ok(response) if response.status().is_success() => response
+                .json()
+                .map_err(|error| format!("Could not decode the latest GitHub release: {error}"))?,
+            _ => {
+                let response = client
+                    .get("https://api.github.com/repos/magiva/teams_backgrounds/releases")
+                    .send()
+                    .map_err(|error| format!("Could not check GitHub releases: {error}"))?;
+                if !response.status().is_success() {
+                    return Err(format!(
+                        "GitHub release request returned HTTP {}.",
+                        response.status()
+                    ));
+                }
+                let releases: Vec<GitHubRelease> = response
+                    .json()
+                    .map_err(|error| format!("Could not decode GitHub releases: {error}"))?;
+                releases
+                    .into_iter()
+                    .find(|release| !release.tag_name.trim().is_empty())
+                    .ok_or("GitHub returned no releases.")?
+            }
+        };
         let latest_version = release.tag_name.trim().trim_start_matches(['v', 'V']);
         let portable = running_portably();
         let download_asset = if portable {

@@ -101,6 +101,14 @@ const updateRelease =
   document.querySelector<HTMLButtonElement>("#update-release")!;
 const updateDismiss =
   document.querySelector<HTMLButtonElement>("#update-dismiss")!;
+const updateDot =
+  document.querySelector<HTMLSpanElement>("#update-dot")!;
+const updateStatusLabel =
+  document.querySelector<HTMLElement>("#update-status")!;
+const updateStatusDetail =
+  document.querySelector<HTMLParagraphElement>("#update-status-detail")!;
+const checkUpdateStatus =
+  document.querySelector<HTMLButtonElement>("#check-update-status")!;
 const convertTab = document.querySelector<HTMLButtonElement>("#convert-tab")!;
 const statusTab = document.querySelector<HTMLButtonElement>("#status-tab")!;
 const convertView = document.querySelector<HTMLDivElement>("#convert-view")!;
@@ -343,9 +351,19 @@ function setSourceMode(mode: "local" | "url") {
 }
 
 async function checkForUpdate() {
+  checkUpdateStatus.disabled = true;
+  updateDot.className = "status-dot";
+  updateStatusLabel.textContent = "Checking for updates…";
+  updateStatusDetail.textContent = "Reading the latest GitHub release.";
   try {
     updateStatus = await invoke<UpdateStatus>("check_for_update");
-    if (!updateStatus.updateAvailable) return;
+    if (!updateStatus.updateAvailable) {
+      updateDot.className = "status-dot ready";
+      updateStatusLabel.textContent = `You are on the latest version (v${updateStatus.currentVersion})`;
+      updateStatusDetail.textContent = `Latest GitHub release: v${updateStatus.latestVersion}`;
+      return;
+    }
+    updateDot.className = "status-dot missing";
     updateTitle.textContent = `Teams Backgrounds v${updateStatus.latestVersion} is available`;
     updateDetails.textContent =
       `You are running v${updateStatus.currentVersion}. ` +
@@ -354,8 +372,15 @@ async function checkForUpdate() {
         : "Run the installer to update the installed app.");
     updateDownload.textContent = updateStatus.downloadLabel;
     updateBanner.hidden = false;
+    updateStatusLabel.textContent = `Update available: v${updateStatus.latestVersion}`;
+    updateStatusDetail.textContent = `You are running v${updateStatus.currentVersion}.`;
   } catch (error) {
+    updateDot.className = "status-dot missing";
+    updateStatusLabel.textContent = "Update check failed";
+    updateStatusDetail.textContent = String(error);
     console.warn(`Could not check for updates: ${String(error)}`);
+  } finally {
+    checkUpdateStatus.disabled = false;
   }
 }
 
@@ -376,6 +401,8 @@ updateRelease.addEventListener("click", () => {
 updateDismiss.addEventListener("click", () => {
   updateBanner.hidden = true;
 });
+
+checkUpdateStatus.addEventListener("click", () => void checkForUpdate());
 
 async function loadStatus() {
   refreshButton.disabled = true;
