@@ -50,25 +50,23 @@
         <p><strong>Unofficial Teams workaround.</strong> Microsoft documents custom backgrounds as still images (.JPG, .PNG or .BMP), not video. Adding an MP4 to Teams' local background folder is undocumented and may stop working after a Teams update.</p>
       </section>
 
-      <section id="replace-slot-step" class="notice" aria-label="Teams MP4 catalogue">
-        <span class="notice-step" aria-label="Step 1">1</span>
-        <div>
-          <p><strong>Replace a registered Teams background.</strong> This workaround works by replacing an existing Microsoft Teams animated background slot. Scan the installed slots, hover to preview them, then select one to replace. Teams' tile thumbnail is not updated, so its icon may continue to show the original background.</p>
-          <ol class="replacement-guide" aria-label="Replacement steps">
-            <li><span>1</span><strong>Select the video to replace</strong></li>
-            <li><span>2</span><strong>Select the video to use</strong></li>
-            <li><span>3</span><strong>Convert and install</strong></li>
-          </ol>
-          <button id="read-mp4-catalogue" class="button button-secondary" type="button">Scan available slots</button>
-          <div id="mp4-tile-grid" class="mp4-tile-grid" aria-label="Available animated Teams backgrounds"></div>
-          <p id="mp4-catalogue-status" class="file-label" role="status" aria-live="polite">
-            The catalogue is checked only when you press the button.
-          </p>
-        </div>
-      </section>
-
       <section class="workspace" aria-label="Convert and install a background">
         <div class="steps">
+          <section id="replace-slot-step" class="step-card">
+            <div class="step-heading">
+              <span class="step-number">1</span>
+              <div>
+                <h2>Choose a Teams background</h2>
+                <p>Scan installed animated slots and select the one to replace. Teams' tile thumbnail is not updated, so its icon may continue to show the original background.</p>
+              </div>
+            </div>
+            <button id="read-mp4-catalogue" class="button button-secondary" type="button">Scan available slots</button>
+            <div id="mp4-tile-grid" class="mp4-tile-grid" aria-label="Available animated Teams backgrounds"></div>
+            <p id="mp4-catalogue-status" class="file-label" role="status" aria-live="polite">
+              The catalogue is checked only when you press the button.
+            </p>
+          </section>
+
           <section id="choose-source-step" class="step-card">
             <div class="step-heading">
               <span class="step-number">2</span>
@@ -102,47 +100,52 @@
               640×360 canvas · 30 fps · 8 Mbps · padded to fit
             </p>
           </section>
-        </div>
 
-        <div id="install-step" class="install-row">
-          <span class="step-number install-step-number">3</span>
-          <div class="install-actions">
-            <button id="convert-install" class="button button-primary" type="button" disabled>
-              Convert &amp; install <span aria-hidden="true">→</span>
-            </button>
-            <button
-              id="copy-install"
-              class="button button-secondary"
-              type="button"
-              title="Checks that the MP4 is H.264 at 640×360 and 30 fps in yuv420p, can decode its first frame, and allows audio."
-              disabled
-            >
-              Copy compatible MP4 &amp; install
-            </button>
-          </div>
+          <section id="install-step" class="step-card">
+            <div class="step-heading">
+              <span class="step-number">3</span>
+              <div>
+                <h2>Convert and install</h2>
+                <p>Install your video in the selected Teams background slot.</p>
+              </div>
+            </div>
+            <div class="install-actions">
+              <button id="convert-install" class="button button-primary" type="button" disabled>
+                Convert &amp; install <span aria-hidden="true">→</span>
+              </button>
+              <button
+                id="copy-install"
+                class="button button-secondary"
+                type="button"
+                title="Checks that the MP4 is H.264 at 640×360 and 30 fps in yuv420p, can decode its first frame, and allows audio."
+                disabled
+              >
+                Copy compatible MP4 &amp; install
+              </button>
+            </div>
+            <p id="copy-compatibility-status" class="copy-compatibility-status" role="status" aria-live="polite">
+              Select a local MP4 to check whether it can be copied unchanged.
+            </p>
+            <div id="result-message" class="result-message" role="status" aria-live="polite" hidden></div>
+            <section id="progress-panel" class="progress-panel" aria-live="polite" hidden>
+              <div class="progress-heading">
+                <span id="progress-label">Preparing video…</span>
+                <span id="progress-value"></span>
+              </div>
+              <div
+                id="progress-track"
+                class="progress-track"
+                role="progressbar"
+                aria-label="Video conversion progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
+                <div id="progress-fill" class="progress-fill"></div>
+              </div>
+              <pre id="ffmpeg-log" class="ffmpeg-log" role="log" aria-label="FFmpeg warnings and errors" hidden></pre>
+            </section>
+          </section>
         </div>
-        <p id="copy-compatibility-status" class="copy-compatibility-status" role="status" aria-live="polite">
-          Select a local MP4 to check whether it can be copied unchanged.
-        </p>
-
-        <div id="result-message" class="result-message" role="status" aria-live="polite" hidden></div>
-        <section id="progress-panel" class="progress-panel" aria-live="polite" hidden>
-          <div class="progress-heading">
-            <span id="progress-label">Preparing video…</span>
-            <span id="progress-value"></span>
-          </div>
-          <div
-            id="progress-track"
-            class="progress-track"
-            role="progressbar"
-            aria-label="Video conversion progress"
-            aria-valuemin="0"
-            aria-valuemax="100"
-          >
-            <div id="progress-fill" class="progress-fill"></div>
-          </div>
-          <pre id="ffmpeg-log" class="ffmpeg-log" role="log" aria-label="FFmpeg warnings and errors" hidden></pre>
-        </section>
       </section>
 
       </div>

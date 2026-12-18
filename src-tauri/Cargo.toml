@@ -1,6 +1,6 @@
 [package]
 name = "teams-backgrounds"
-version = "0.2.6"
+version = "0.2.7"
 description = "Convert local videos and install them as Teams backgrounds"
 authors = ["you"]
 edition = "2024"
