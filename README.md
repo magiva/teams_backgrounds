@@ -2,7 +2,7 @@
 
 Replace a registered Microsoft Teams animated background with one of your own MP4 videos. The app scans Teams’ local background slots, displays them in a responsive preview grid, and replaces only the slot you select.
 
-The app bundles FFmpeg and yt-dlp, so you do not need to install or configure either tool for conversion and installation. Existing files are backed up before replacement.
+The app bundles FFmpeg, so you do not need to install or configure it for conversion and installation.
 
 > **Unofficial workaround:** Microsoft documents custom Teams backgrounds as still images (.JPG, .PNG, or .BMP), not video. This app places an MP4 in Teams' local background folder, an undocumented approach that may stop working after a Teams update. Use at your own risk.
 
@@ -11,7 +11,7 @@ The app bundles FFmpeg and yt-dlp, so you do not need to install or configure ei
 Download either package from [the latest release](https://github.com/magiva/teams_backgrounds/releases/latest):
 
 - **Windows installer** (`Teams.Backgrounds_0.2.5_x64-setup.exe`) installs the app and bundled tools.
-- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.5.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` and `yt-dlp` folders intact. It does not include the paused Live camera/virtual-camera feature.
+- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.5.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` folder intact.
 
 The app is for Windows 10 and later.
 
@@ -20,7 +20,7 @@ The app is for Windows 10 and later.
 1. Open Teams and launch it at least once so Teams has downloaded its built-in animated backgrounds.
 2. Open Teams Backgrounds and choose **Scan available slots**.
 3. Hover over a slot to preview its current MP4, or select it when you want to replace that exact animated background.
-4. Choose a local video file or enter a video page URL supported by yt-dlp.
+4. Choose a local video file.
 5. Select a conversion preset (Balanced is selected by default).
 6. Choose **Convert & install** to normalize the video, or **Copy compatible MP4 & install** to install a compatible MP4 unchanged.
 7. Close Teams if Windows reports that the destination file is in use, then restart Teams if the replacement does not appear immediately.
@@ -41,19 +41,9 @@ All presets encode H.264 MP4 video with `yuv420p` at exactly 640×360 and 30 fps
 
 The app tries NVIDIA NVENC first, then Intel Quick Sync, Windows Media Foundation, and bundled OpenH264 software encoding. If a hardware encoder is unavailable or unsupported, conversion continues with the next encoder. Hardware, source resolution, frame rate, duration, and the selected preset all affect conversion speed. The bundled FFmpeg build does not use GPL-only `libx264`.
 
-## Backups and restore
-
-The first replacement of a Teams slot is backed up in the Teams folder’s `Backups` subfolder using a timestamped filename. Repeated replacements keep both the original and previous timestamped versions.
-
-To restore an original manually, close Teams and copy the desired `.backup.mp4` over the matching slot filename.
-
 ## Window behavior
 
 The desktop window is resizable and uses responsive layouts. Tabs, controls, the animated-slot grid, status cards, and install actions rearrange or wrap as the window becomes narrower; content scrolls instead of resizing the window.
-
-## Video URLs and privacy
-
-yt-dlp downloads one video to a temporary folder, which the app removes after processing. Only use URLs when you have permission to download their content. Local files and backups stay on this computer; URL downloads are retrieved directly by yt-dlp. Both tools run in the background, and the app shows progress and relevant warnings or errors.
 
 The app searches common Microsoft Teams background locations and selects the folder with the strongest MP4 and thumbnail signal. For the current new Teams installation it normally uses:
 
@@ -63,7 +53,7 @@ The app searches common Microsoft Teams background locations and selects the fol
 
 It does not create the folder or write to another location. If the folder is missing, your Teams installation may use a different location or may not have downloaded its backgrounds yet.
 
-Existing backgrounds are backed up in the `Backups` subfolder. To restore one, close Teams and copy the desired `.backup.mp4` over its original filename. Close Teams before installing if Windows reports that the destination file is in use.
+Close Teams before installing if Windows reports that the destination file is in use.
 
 ## Build from source
 
@@ -73,7 +63,7 @@ Existing backgrounds are backed up in the `Backups` subfolder. To restore one, c
 - Node.js 20.19+ or 22.12+
 - Rust and the [Tauri Windows prerequisites](https://tauri.app/start/prerequisites/)
 - Visual Studio C++ x64 build tools
-- Git LFS for the bundled FFmpeg and yt-dlp files
+- Git LFS for the bundled FFmpeg files
 
 Clone with Git LFS enabled, install frontend dependencies, then run the desktop app:
 
@@ -92,7 +82,7 @@ npm run build
 npm run tauri build
 ```
 
-The NSIS installer is generated under `src-tauri\target\release\bundle\nsis`. It includes FFmpeg and yt-dlp. Copying only the application executable is not sufficient for a portable setup unless the accompanying resource folders are retained. Tool versions, sources, and license details are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+The NSIS installer is generated under `src-tauri\target\release\bundle\nsis`. It includes FFmpeg. Copying only the application executable is not sufficient for a portable setup unless the accompanying `ffmpeg` resource folder is retained. Tool versions, sources, and license details are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 ## Releases and updates
 

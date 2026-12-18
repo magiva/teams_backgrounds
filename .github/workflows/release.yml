@@ -48,7 +48,6 @@ jobs:
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item "src-tauri\target\release\teams-backgrounds.exe" $stage
           Copy-Item "src-tauri\ffmpeg" (Join-Path $stage "ffmpeg") -Recurse -Force
-          Copy-Item "src-tauri\yt-dlp" (Join-Path $stage "yt-dlp") -Recurse -Force
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath "Teams-Backgrounds-Portable-${{ github.ref_name }}.zip" -Force
 
       - name: Upload portable archive

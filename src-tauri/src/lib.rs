@@ -12,9 +12,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
-use url::Url;
-
-mod virtual_camera;
 
 const GITHUB_LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/magiva/teams_backgrounds/releases/latest";
@@ -52,7 +49,6 @@ struct AppStatus {
     folder_exists: bool,
     ffmpeg_available: bool,
     ffmpeg_version: Option<String>,
-    yt_dlp_available: bool,
 }
 
 #[derive(Serialize)]
@@ -260,39 +256,6 @@ fn bundled_ffmpeg_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
     Ok(None)
 }
 
-fn bundled_yt_dlp_path(app: &AppHandle) -> Result<Option<PathBuf>, String> {
-    let resource_path = app
-        .path()
-        .resource_dir()
-        .map_err(|error| format!("Could not locate application resources: {error}"))?
-        .join("yt-dlp")
-        .join("yt-dlp.exe");
-    if resource_path.is_file() {
-        return Ok(Some(resource_path));
-    }
-
-    if let Ok(executable) = env::current_exe() {
-        if let Some(parent) = executable.parent() {
-            let portable_path = parent.join("yt-dlp").join("yt-dlp.exe");
-            if portable_path.is_file() {
-                return Ok(Some(portable_path));
-            }
-        }
-    }
-
-    #[cfg(debug_assertions)]
-    {
-        let development_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("yt-dlp")
-            .join("yt-dlp.exe");
-        if development_path.is_file() {
-            return Ok(Some(development_path));
-        }
-    }
-
-    Ok(None)
-}
-
 fn hide_console_window(command: &mut Command) {
     #[cfg(windows)]
     {
@@ -438,13 +401,11 @@ fn get_app_status(app: AppHandle) -> Result<AppStatus, String> {
 
     let ffmpeg_path = bundled_ffmpeg_path(&app)?;
     let version = ffmpeg_version(ffmpeg_path.as_deref())?;
-    let yt_dlp_available = bundled_yt_dlp_path(&app)?.is_some();
     Ok(AppStatus {
         background_folder: folder.to_string_lossy().into_owned(),
         folder_exists,
         ffmpeg_available: version.is_some(),
         ffmpeg_version: version,
-        yt_dlp_available,
     })
 }
 
@@ -901,267 +862,16 @@ fn remove_temp_file(path: &Path) -> Result<(), String> {
     }
 }
 
-fn remove_temp_dir(path: &Path) -> Result<(), String> {
-    match fs::remove_dir_all(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!(
-            "Could not remove temporary download folder {}: {error}",
-            path.display()
-        )),
-    }
-}
-
-fn validate_video_url(value: &str) -> Result<Url, String> {
-    let url = Url::parse(value).map_err(|error| format!("The video URL is invalid: {error}"))?;
-    if !matches!(url.scheme(), "http" | "https")
-        || url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return Err(
-            "Use a valid HTTP or HTTPS video URL without embedded credentials.".to_string(),
-        );
-    }
-    Ok(url)
-}
-
-fn create_download_dir() -> Result<PathBuf, String> {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| format!("System clock is before the Unix epoch: {error}"))?
-        .as_nanos();
-    let directory = env::temp_dir().join(format!(
-        "teams-backgrounds-download-{}-{timestamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&directory).map_err(|error| {
-        format!(
-            "Could not create temporary download folder {}: {error}",
-            directory.display()
-        )
-    })?;
-    Ok(directory)
-}
-
-fn parse_yt_dlp_progress(line: &str) -> Option<(f64, String)> {
-    let fields = line.strip_prefix("__TEAMS_BG_PROGRESS__")?;
-    let mut fields = fields.splitn(3, '|');
-    let percent = fields.next()?.trim().parse::<f64>().ok()?;
-    if !percent.is_finite() {
-        return None;
-    }
-    let speed = fields.next().unwrap_or("").trim();
-    let eta = fields.next().unwrap_or("").trim();
-    let detail = [speed, eta]
-        .into_iter()
-        .filter(|value| !value.is_empty() && *value != "NA")
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let message = if detail.is_empty() {
-        format!("Downloading video — {percent:.0}%")
-    } else {
-        format!("Downloading video — {percent:.0}% ({detail})")
-    };
-    Some((percent.clamp(0.0, 100.0), message))
-}
-
-fn read_yt_dlp_diagnostics(
-    app: AppHandle,
-    stderr: impl Read + Send + 'static,
-) -> thread::JoinHandle<Result<Vec<String>, String>> {
-    thread::spawn(move || {
-        let reader = BufReader::new(stderr);
-        let mut diagnostics = Vec::new();
-        for line in reader.lines() {
-            let line = line.map_err(|error| format!("Could not read yt-dlp output: {error}"))?;
-            if let Some((percent, message)) = parse_yt_dlp_progress(&line) {
-                emit_conversion_progress(
-                    &app,
-                    ConversionProgress {
-                        phase: "downloading".to_string(),
-                        percent: Some(percent),
-                        message,
-                        diagnostic: None,
-                    },
-                );
-                continue;
-            }
-            let lower = line.to_ascii_lowercase();
-            if lower.contains("warning") || lower.contains("error") {
-                append_diagnostic(&mut diagnostics, &line);
-                emit_tool_diagnostic(&app, "yt-dlp", line.clone());
-            }
-        }
-        Ok(diagnostics)
-    })
-}
-
-fn is_certificate_error(error: &str) -> bool {
-    let lower_error = error.to_ascii_lowercase();
-    lower_error.contains("certificate_verify_failed")
-        || lower_error.contains("certificate verify failed")
-        || lower_error.contains("unable to get local issuer certificate")
-        || lower_error.contains("ssl certificate")
-}
-
-fn download_video(
-    app: &AppHandle,
-    yt_dlp_path: &Path,
-    ffmpeg_path: &Path,
-    url: &Url,
-) -> Result<(PathBuf, PathBuf), String> {
-    let directory = create_download_dir()?;
-    let normal_attempt = run_yt_dlp_attempt(app, yt_dlp_path, ffmpeg_path, &directory, url, &[]);
-    let result = match normal_attempt {
-        Ok(file_path) => Ok(file_path),
-        Err(normal_error) => {
-            if is_certificate_error(&normal_error) {
-                emit_conversion_progress(
-                    app,
-                    ConversionProgress {
-                        phase: "fallback".to_string(),
-                        percent: None,
-                        message:
-                            "Certificate verification failed; retrying the download without certificate checks…"
-                                .to_string(),
-                        diagnostic: None,
-                    },
-                );
-                run_yt_dlp_attempt(
-                    app,
-                    yt_dlp_path,
-                    ffmpeg_path,
-                    &directory,
-                    url,
-                    &["--no-check-certificates"],
-                )
-                .map_err(|fallback_error| {
-                    format!(
-                        "{normal_error}\nFallback without certificate checks also failed:\n{fallback_error}"
-                    )
-                })
-            } else {
-                Err(normal_error)
-            }
-        }
-    };
-
-    match result {
-        Ok(file_path) => Ok((file_path, directory)),
-        Err(error) => match remove_temp_dir(&directory) {
-            Ok(()) => Err(error),
-            Err(cleanup_error) => Err(format!("{error}\n{cleanup_error}")),
-        },
-    }
-}
-
-fn run_yt_dlp_attempt(
-    app: &AppHandle,
-    yt_dlp_path: &Path,
-    ffmpeg_path: &Path,
-    directory: &Path,
-    url: &Url,
-    extra_args: &[&str],
-) -> Result<PathBuf, String> {
-    (|| {
-        let mut command = Command::new(yt_dlp_path);
-        command
-            .args([
-                "--ignore-config",
-                "--no-playlist",
-                "--no-simulate",
-                "--newline",
-                "--progress-template",
-                "download:__TEAMS_BG_PROGRESS__%(progress._percent)s|%(progress._speed_str)s|%(progress._eta_str)s",
-                "--ffmpeg-location",
-            ])
-            .arg(ffmpeg_path);
-        command.arg("--paths").arg(directory);
-        if !extra_args.is_empty() {
-            command.args(extra_args);
-        }
-        command
-            .args([
-                "-o",
-                "%(title).180B [%(id)s].%(ext)s",
-                "--print",
-                "after_move:__TEAMS_BG_FILE__%(filepath)s",
-            ])
-            .arg(url.as_str())
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        hide_console_window(&mut command);
-        let mut child = command
-            .spawn()
-            .map_err(|error| format!("Could not start the bundled yt-dlp executable: {error}"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or("Could not capture yt-dlp's output filename.")?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or("Could not capture yt-dlp diagnostic output.")?;
-        let output_reader = thread::spawn(move || {
-            BufReader::new(stdout)
-                .lines()
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| format!("Could not read yt-dlp's output filename: {error}"))
-        });
-        let diagnostics_reader = read_yt_dlp_diagnostics(app.clone(), stderr);
-        let status = child
-            .wait()
-            .map_err(|error| format!("Could not wait for yt-dlp to finish: {error}"))?;
-        let output_lines = output_reader
-            .join()
-            .map_err(|_| "The yt-dlp output reader stopped unexpectedly.".to_string())??;
-        let diagnostics = diagnostics_reader
-            .join()
-            .map_err(|_| "The yt-dlp diagnostic reader stopped unexpectedly.".to_string())??;
-        if !status.success() {
-            return Err(format!(
-                "yt-dlp failed (exit code {}).\n{}",
-                status.code().unwrap_or(-1),
-                format_diagnostics(&diagnostics)
-            ));
-        }
-        let file_path = output_lines
-            .iter()
-            .find_map(|line| line.strip_prefix("__TEAMS_BG_FILE__"))
-            .map(PathBuf::from)
-            .ok_or("yt-dlp completed without reporting the downloaded video path.")?;
-        if !file_path.is_file() {
-            return Err(format!(
-                "yt-dlp reported a downloaded file that does not exist: {}",
-                file_path.display()
-            ));
-        }
-        Ok(file_path)
-    })()
-}
-
 fn convert_and_install_sync(
     app: &AppHandle,
     source_path: Option<String>,
-    source_url: Option<String>,
     ffmpeg_path: &Path,
-    yt_dlp_path: Option<&Path>,
     preset: ConversionPreset,
     target_filename: Option<String>,
 ) -> Result<InstallResult, String> {
-    let (source, download_directory) = match (source_path, source_url) {
-        (Some(source_path), None) => (PathBuf::from(source_path), None),
-        (None, Some(source_url)) => {
-            let url = validate_video_url(&source_url)?;
-            let yt_dlp_path =
-                yt_dlp_path.ok_or("The bundled yt-dlp files are missing. Reinstall the app.")?;
-            let (source_path, directory) = download_video(app, yt_dlp_path, ffmpeg_path, &url)?;
-            (source_path, Some(directory))
-        }
-        _ => return Err("Choose exactly one video file or video URL.".to_string()),
-    };
+    let source = source_path
+        .map(PathBuf::from)
+        .ok_or("Choose a local video file.".to_string())?;
     let result = convert_and_install_file_sync(
         app,
         &source,
@@ -1169,14 +879,6 @@ fn convert_and_install_sync(
         preset,
         target_filename.as_deref(),
     );
-    if let Some(directory) = download_directory {
-        if let Err(cleanup_error) = remove_temp_dir(&directory) {
-            return match result {
-                Ok(_) => Err(cleanup_error),
-                Err(error) => Err(format!("{error}\n{cleanup_error}")),
-            };
-        }
-    }
     result
 }
 
@@ -1421,30 +1123,13 @@ fn inspect_copy_compatibility(
 async fn convert_and_install(
     app: AppHandle,
     source_path: Option<String>,
-    source_url: Option<String>,
     preset: ConversionPreset,
     target_filename: Option<String>,
 ) -> Result<InstallResult, String> {
     let ffmpeg_path = bundled_ffmpeg_path(&app)?
         .ok_or("The bundled FFmpeg files are missing. Reinstall the application.")?;
-    let yt_dlp_path = if source_url.is_some() {
-        Some(
-            bundled_yt_dlp_path(&app)?
-                .ok_or("The bundled yt-dlp files are missing. Reinstall the application.")?,
-        )
-    } else {
-        None
-    };
     let result = tauri::async_runtime::spawn_blocking(move || {
-        convert_and_install_sync(
-            &app,
-            source_path,
-            source_url,
-            &ffmpeg_path,
-            yt_dlp_path.as_deref(),
-            preset,
-            target_filename,
-        )
+        convert_and_install_sync(&app, source_path, &ffmpeg_path, preset, target_filename)
     })
     .await
     .map_err(|error| format!("The conversion task failed: {error}"))??;
@@ -1489,7 +1174,6 @@ async fn copy_and_install(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(virtual_camera::VirtualCameraState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -1499,9 +1183,6 @@ pub fn run() {
             convert_and_install,
             check_copy_compatibility,
             copy_and_install,
-            virtual_camera::start_virtual_camera,
-            virtual_camera::stop_virtual_camera,
-            virtual_camera::publish_virtual_camera_frame
         ])
         .run(tauri::generate_context!())
         .expect("error while running Teams Backgrounds");
@@ -1511,9 +1192,8 @@ pub fn run() {
 mod tests {
     use super::{
         ConversionPreset, H264_ENCODER_FALLBACK_ORDER, append_diagnostic, conversion_settings,
-        copy_and_install_file_sync, ffmpeg_progress_percent, is_certificate_error,
-        parse_copy_compatible_stream, parse_timestamp_ms, parse_yt_dlp_progress,
-        unique_backup_path, uploaded_output_filename, validate_video_url, version_is_newer,
+        copy_and_install_file_sync, ffmpeg_progress_percent, parse_copy_compatible_stream,
+        parse_timestamp_ms, unique_backup_path, uploaded_output_filename, version_is_newer,
     };
     use std::{
         fs,
@@ -1553,17 +1233,6 @@ mod tests {
             H264_ENCODER_FALLBACK_ORDER,
             &["h264_nvenc", "h264_qsv", "h264_mf", "libopenh264"]
         );
-    }
-
-    #[test]
-    fn certificate_error_is_detected_for_yt_dlp_fallback() {
-        assert!(is_certificate_error(
-            "SSL: CERTIFICATE_VERIFY_FAILED unable to get local issuer certificate"
-        ));
-        assert!(is_certificate_error(
-            "certificate verify failed: unable to get local issuer certificate"
-        ));
-        assert!(!is_certificate_error("Video unavailable"));
     }
 
     #[test]
@@ -1661,21 +1330,6 @@ mod tests {
     fn progress_percent_is_clamped_to_the_media_duration() {
         assert_eq!(ffmpeg_progress_percent(5_000, 10_000), 50.0);
         assert_eq!(ffmpeg_progress_percent(12_000, 10_000), 100.0);
-    }
-
-    #[test]
-    fn validates_http_video_urls_and_rejects_other_schemes_or_credentials() {
-        assert!(validate_video_url("https://example.com/video").is_ok());
-        assert!(validate_video_url("file:///video.mp4").is_err());
-        assert!(validate_video_url("https://user:pass@example.com/video").is_err());
-    }
-
-    #[test]
-    fn parses_yt_dlp_progress_and_ignores_invalid_values() {
-        let progress = parse_yt_dlp_progress("__TEAMS_BG_PROGRESS__42.5|3.2MiB/s|00:12").unwrap();
-        assert_eq!(progress.0, 42.5);
-        assert!(progress.1.contains("3.2MiB/s"));
-        assert!(parse_yt_dlp_progress("__TEAMS_BG_PROGRESS__NA|NA|NA").is_none());
     }
 
     #[test]

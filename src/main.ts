@@ -2,14 +2,12 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { stopLiveCameraPreview } from "./live-camera";
 
 type AppStatus = {
   backgroundFolder: string;
   folderExists: boolean;
   ffmpegAvailable: boolean;
   ffmpegVersion: string | null;
-  ytDlpAvailable: boolean;
 };
 
 type InstallResult = {
@@ -61,14 +59,6 @@ const teamsPath = document.querySelector<HTMLParagraphElement>("#teams-path")!;
 const ffmpegDot = document.querySelector<HTMLSpanElement>("#ffmpeg-dot")!;
 const ffmpegStatus = document.querySelector<HTMLElement>("#ffmpeg-status")!;
 const ffmpegDetail = document.querySelector<HTMLParagraphElement>("#ffmpeg-detail")!;
-const ytDlpDot = document.querySelector<HTMLSpanElement>("#ytdlp-dot")!;
-const ytDlpStatus = document.querySelector<HTMLElement>("#ytdlp-status")!;
-const ytDlpDetail = document.querySelector<HTMLParagraphElement>("#ytdlp-detail")!;
-const localSourceTab = document.querySelector<HTMLButtonElement>("#local-source-tab")!;
-const urlSourceTab = document.querySelector<HTMLButtonElement>("#url-source-tab")!;
-const localSource = document.querySelector<HTMLDivElement>("#local-source")!;
-const urlSource = document.querySelector<HTMLDivElement>("#url-source")!;
-const videoUrlInput = document.querySelector<HTMLInputElement>("#video-url")!;
 const presetSelect = document.querySelector<HTMLSelectElement>("#conversion-preset")!;
 const presetDetails = document.querySelector<HTMLParagraphElement>("#preset-details")!;
 const progressPanel = document.querySelector<HTMLElement>("#progress-panel")!;
@@ -111,11 +101,9 @@ const checkUpdateStatus =
 const convertTab = document.querySelector<HTMLButtonElement>("#convert-tab")!;
 const statusTab = document.querySelector<HTMLButtonElement>("#status-tab")!;
 const convertView = document.querySelector<HTMLDivElement>("#convert-view")!;
-const liveView = document.querySelector<HTMLElement>("#live-view")!;
 const statusView = document.querySelector<HTMLElement>("#status-view")!;
 const overallStatusDot = document.querySelector<HTMLSpanElement>("#overall-status-dot")!;
 let selectedVideo: string | null = null;
-let sourceMode: "local" | "url" = "local";
 let currentStatus: AppStatus | null = null;
 let isInstalling = false;
 let isCheckingCopyCompatibility = false;
@@ -125,11 +113,9 @@ let diagnosticLines: string[] = [];
 let mp4CatalogueEntries: Mp4CatalogueEntry[] = [];
 let selectedMp4Tile: Mp4CatalogueEntry | null = null;
 let updateStatus: UpdateStatus | null = null;
-function setAppTab(tab: "convert" | "live" | "status") {
+function setAppTab(tab: "convert" | "status") {
   const isConvert = tab === "convert";
-  const isLive = tab === "live";
   convertView.hidden = !isConvert;
-  liveView.hidden = !isLive;
   statusView.hidden = tab !== "status";
   for (const [button, selected] of [
     [convertTab, isConvert],
@@ -138,7 +124,6 @@ function setAppTab(tab: "convert" | "live" | "status") {
     button.classList.toggle("active", selected);
     button.setAttribute("aria-selected", String(selected));
   }
-  if (!isLive) stopLiveCameraPreview();
 }
 
 function updateOverallStatus() {
@@ -212,13 +197,11 @@ function showMessage(message: string, isError = false) {
 }
 
 function updateInstallButton() {
-  const ready = sourceMode === "local"
-    ? selectedVideo !== null
-    : isHttpUrl(videoUrlInput.value) && currentStatus?.ytDlpAvailable === true;
+  const ready = selectedVideo !== null;
   installButton.disabled = isInstalling || !ready ||
     !currentStatus?.ffmpegAvailable || !currentStatus.folderExists;
   copyInstallButton.disabled = isInstalling || isCheckingCopyCompatibility ||
-    sourceMode !== "local" || !isMp4File(selectedVideo) ||
+ !isMp4File(selectedVideo) ||
     copyCompatibility?.sourcePath !== selectedVideo ||
     copyCompatibility?.result.compatible !== true ||
     !currentStatus?.ffmpegAvailable || !currentStatus.folderExists;
@@ -228,14 +211,6 @@ function isMp4File(path: string | null): boolean {
   return path !== null && path.toLowerCase().endsWith(".mp4");
 }
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value.trim());
-    return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname);
-  } catch {
-    return false;
-  }
-}
 
 function setCopyCompatibilityMessage(message: string, isError = false) {
   copyCompatibilityStatus.textContent = message;
@@ -247,11 +222,6 @@ async function checkCopyCompatibility(path: string | null) {
   isCheckingCopyCompatibility = false;
   copyCompatibility = null;
 
-  if (sourceMode !== "local") {
-    setCopyCompatibilityMessage("Copy-only install is available for local MP4 files.");
-    updateInstallButton();
-    return;
-  }
   if (!path) {
     setCopyCompatibilityMessage("Select a local MP4 to check whether it can be copied unchanged.");
     updateInstallButton();
@@ -281,7 +251,7 @@ async function checkCopyCompatibility(path: string | null) {
     const result = await invoke<CopyCompatibility>("check_copy_compatibility", {
       sourcePath: path,
     });
-    if (generation !== copyCheckGeneration || selectedVideo !== path || sourceMode !== "local") {
+    if (generation !== copyCheckGeneration || selectedVideo !== path) {
       return;
     }
     copyCompatibility = { sourcePath: path, result };
@@ -323,21 +293,6 @@ sourcePreview.addEventListener("focusin", () => {
 });
 sourcePreview.addEventListener("focusout", () => sourcePreviewVideo.pause());
 
-function setSourceMode(mode: "local" | "url") {
-  sourceMode = mode;
-  if (mode === "url") setSourcePreview(null);
-  else setSourcePreview(selectedVideo);
-  localSource.hidden = mode !== "local";
-  urlSource.hidden = mode !== "url";
-  localSourceTab.classList.toggle("active", mode === "local");
-  urlSourceTab.classList.toggle("active", mode === "url");
-  localSourceTab.setAttribute("aria-pressed", String(mode === "local"));
-  urlSourceTab.setAttribute("aria-pressed", String(mode === "url"));
-  resetProgress();
-  resultMessage.hidden = true;
-  updateInstallButton();
-  void checkCopyCompatibility(selectedVideo);
-}
 
 async function checkForUpdate() {
   checkUpdateStatus.disabled = true;
@@ -412,14 +367,6 @@ async function loadStatus() {
       "The bundled FFmpeg files are missing. Reinstall the app.";
     ffmpegDetail.title = ffmpegDetail.textContent;
 
-    ytDlpDot.className = `status-dot ${currentStatus.ytDlpAvailable ? "ready" : "missing"}`;
-    ytDlpStatus.textContent = currentStatus.ytDlpAvailable
-      ? "Bundled yt-dlp is ready"
-      : "Bundled yt-dlp is missing";
-    ytDlpDetail.textContent = currentStatus.ytDlpAvailable
-      ? "Download from a video URL"
-      : "Reinstall the app to restore yt-dlp.";
-    ytDlpDetail.title = ytDlpDetail.textContent;
     updateOverallStatus();
     updateInstallButton();
     void checkCopyCompatibility(selectedVideo);
@@ -445,7 +392,6 @@ chooseVideoButton.addEventListener("click", async () => {
       }],
     });
     if (typeof path !== "string") return;
-    setSourceMode("local");
     selectedVideo = path;
     selectedVideoLabel.textContent = path;
     selectedVideoLabel.title = path;
@@ -531,9 +477,6 @@ function selectMp4Tile(entry: Mp4CatalogueEntry) {
 }
 convertTab.addEventListener("click", () => setAppTab("convert"));
 statusTab.addEventListener("click", () => setAppTab("status"));
-localSourceTab.addEventListener("click", () => setSourceMode("local"));
-urlSourceTab.addEventListener("click", () => setSourceMode("url"));
-videoUrlInput.addEventListener("input", updateInstallButton);
 presetSelect.addEventListener("change", updatePresetDetails);
 supportLink.addEventListener("click", (event) => {
   event.preventDefault();
@@ -552,23 +495,13 @@ supportLink.addEventListener("click", (event) => {
 
 async function installVideo(copyOnly: boolean) {
   if (isInstalling || !currentStatus?.folderExists) return;
-  if (sourceMode === "local" && !selectedVideo) return;
+  if (!selectedVideo) return;
   if (
     copyOnly &&
-    (sourceMode !== "local" ||
-      !isMp4File(selectedVideo) ||
+    (!isMp4File(selectedVideo) ||
       copyCompatibility?.sourcePath !== selectedVideo ||
       copyCompatibility?.result.compatible !== true)
   ) {
-    return;
-  }
-  const sourceUrl = videoUrlInput.value.trim();
-  if (sourceMode === "url" && !isHttpUrl(sourceUrl)) {
-    showMessage("Enter a valid HTTP or HTTPS video page URL.", true);
-    return;
-  }
-  if (sourceMode === "url" && !currentStatus.ytDlpAvailable) {
-    showMessage("The bundled yt-dlp executable is missing. Reinstall the app.", true);
     return;
   }
   isInstalling = true;
@@ -586,7 +519,7 @@ async function installVideo(copyOnly: boolean) {
     percent: null,
     message: copyOnly
       ? "Copying the MP4 without conversion…"
-      : sourceMode === "url" ? "Starting yt-dlp download…" : "Starting video conversion…",
+      : "Starting video conversion…",
     diagnostic: null,
   });
   resultMessage.hidden = true;
@@ -597,14 +530,10 @@ async function installVideo(copyOnly: boolean) {
         targetFilename: selectedMp4Tile?.targetFilename ?? null,
       })
       : await invoke<InstallResult>("convert_and_install", {
-        sourcePath: sourceMode === "local" ? selectedVideo : null,
-        sourceUrl: sourceMode === "url" ? sourceUrl : null,
+        sourcePath: selectedVideo,
         preset: selectedConversionPreset(),
         targetFilename: selectedMp4Tile?.targetFilename ?? null,
       });
-    const backupMessage = result.backupPath
-      ? `Existing file backed up to ${result.backupPath}`
-      : "Added as a new Teams background file.";
     updateProgress({
       phase: "completed",
       percent: 100,
@@ -612,7 +541,7 @@ async function installVideo(copyOnly: boolean) {
       diagnostic: null,
     });
     showMessage(
-      `${copyOnly ? "Copied as" : "Installed as"} ${result.targetPath}\n${backupMessage}\nRestart Teams if the change is not visible.`,
+      `${copyOnly ? "Copied to" : "Installed at"} ${result.targetPath}\nRestart Teams if the change is not visible.`,
     );
     await loadStatus();
   } catch (error) {

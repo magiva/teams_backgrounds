@@ -4,7 +4,7 @@ This file is the durable handoff for continuing work on this project. Read it be
 
 ## Goal
 
-Create a Windows desktop utility that accepts local video files or permitted video URLs, converts them for the unofficial Teams MP4 workaround, and installs the result into the user's Microsoft Teams backgrounds folder.
+Create a Windows desktop utility that accepts local video files, converts them for the unofficial Teams MP4 workaround, and replaces registered animated Teams background slots.
 
 ## User requirements and constraints
 
@@ -12,10 +12,9 @@ Create a Windows desktop utility that accepts local video files or permitted vid
 - Keep the project isolated from any unrelated workspace or product.
 - The project is intended for a public GitHub repository under `magiva`; keep Git history and tagged releases so source and installed users can update intentionally.
 - FFmpeg must be contained with the app so an end user does not need to install it or configure `PATH`.
-- Local-file conversions and URL downloads are converted for the selected Teams slot; the source filename or downloaded title is not used as the Teams slot name.
-- Back up an existing same-named destination before replacing it. Surface failures instead of silently continuing.
+- Local-file conversions are converted for the selected Teams slot; the source filename is not used as the Teams slot name.
+- Surface failures instead of silently continuing.
 - Video files should remain local and should not be uploaded.
-- The user may supply a video page URL supported by bundled yt-dlp; remind them to download only content they have permission to use.
 - Keep the app's Teams compatibility limitations clear to the user.
 
 ## Teams compatibility research
@@ -45,17 +44,13 @@ Sources:
 - Tagged Windows releases use a GitHub Actions workflow to build a draft NSIS release for review before publication; installed copies update by running a published installer, not via a silent in-app updater.
 - Frontend: `index.html`, `src/main.ts`, and `src/styles.css`.
 - Backend: `src-tauri/src/lib.rs`.
-- The UI accepts a local source video or HTTP(S) video URL, checks the Teams folder and bundled tools, and starts download/conversion and installation.
+- The UI accepts a local source video, checks the Teams folder and bundled tools, and starts conversion and installation.
 - FFmpeg runs as a hidden Windows child process with piped progress and diagnostic streams. The backend parses `-progress pipe:1` output and the input duration, then reports progress and FFmpeg warning/error lines to the UI over Tauri events.
-- yt-dlp runs hidden with `--ignore-config` and `--no-playlist`, saves into a unique temporary directory, reports download progress, and captures warning/error output. The temporary directory is removed after conversion or a download failure.
-- Conversion/download failures display the tool exit code and diagnostic tail in the UI; warnings and errors are also streamed into the visible processing log.
+- Conversion failures display the tool exit code and diagnostic tail in the UI; warnings and errors are also streamed into the visible processing log.
 - FFmpeg outputs H.264 in an MP4 container, `yuv420p`, exactly 640×360, 30 fps, no audio, and a padded 16:9 canvas.
-- H.264 is encoded with NVIDIA NVENC (`h264_nvenc`) first, with Windows Media Foundation (`h264_mf`) fallback. The bundled LGPL FFmpeg shared build lacks GPL-only `libx264`.
-- If an output file with the upload's name already exists, the backend copies it to a uniquely timestamped file in the Teams folder's `Backups` subfolder. If installation fails after removal, it attempts to restore the original and reports restoration failures.
+- H.264 encoding tries NVIDIA NVENC, Intel Quick Sync, Windows Media Foundation, then bundled OpenH264 software encoding. The bundled LGPL FFmpeg shared build lacks GPL-only `libx264`.
 - FFmpeg is bundled in `src-tauri/ffmpeg` with its required DLLs and license. Tauri NSIS resources install it under the app's `ffmpeg` directory; the app resolves the bundled path through the Tauri resource directory. In development, it falls back to `src-tauri/ffmpeg/ffmpeg.exe`.
-- yt-dlp is bundled in `src-tauri/yt-dlp` with its license and third-party notices. URL downloads are saved into an app-created directory under the OS temporary folder and removed when processing completes.
-- FFmpeg DLLs/executable and yt-dlp executable are tracked with Git LFS; contributors need Git LFS enabled before cloning.
-- This is a Windows x64 build. The portable ZIP must include the app executable plus the sibling `ffmpeg` and `yt-dlp` folders. The NSIS installer includes the same tools and, if retained for legacy builds, virtual-camera components. Live camera/virtual-camera work is paused.
+- This is a Windows x64 build. The portable ZIP must include the app executable plus the sibling `ffmpeg` folder.
 
 ## Bundled FFmpeg provenance
 
@@ -69,19 +64,17 @@ Sources:
 
 ## Current project files of note
 
-- `README.md`: installation, run, compatibility, and backup instructions.
+- `README.md`: installation, run, and compatibility instructions.
 - `THIRD_PARTY_NOTICES.md`: FFmpeg build provenance and license notice.
-- `src-tauri/tauri.conf.json`: NSIS bundle target and FFmpeg/yt-dlp resource mappings.
+- `src-tauri/tauri.conf.json`: NSIS bundle target and FFmpeg resource mappings.
 - `src-tauri/ffmpeg/`: bundled executable, required DLLs, and license.
-- `src-tauri/yt-dlp/`: bundled executable, license, and third-party notices.
 - `.github/workflows/release.yml`: creates a draft Windows installer release when a `v*` tag is pushed.
 
 ## Validation completed
 
-- `npm run build` passed with the local-file and URL source UI.
+- `npm run build` passed with the local-file UI.
 - `cargo fmt --check` passed.
-- `cargo test` passed (7 Rust tests, including URL validation and yt-dlp progress parsing).
-- A local HTTP server smoke test verified the bundled yt-dlp download arguments, output-path reporting, and temporary workspace behavior.
+- `cargo test` passed.
 - The bundled FFmpeg successfully encoded synthetic inputs with NVENC and Media Foundation as 640x360, `yuv420p`, 30 fps MP4.
 - A controlled 10-second synthetic clip encoded in 2.21s with NVENC and 2.83s with Media Foundation; enabling FFmpeg progress reporting did not add measurable overhead (4.73s without versus 4.08s with progress in a separate run).
 - The generated NSIS installer was installed to a temporary path. It contained FFmpeg and every required DLL; the installed FFmpeg ran and encoded an H.264 MP4. The temporary app install was removed.

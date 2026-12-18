@@ -73,13 +73,9 @@
             <div class="step-heading">
               <span class="step-number">2</span>
               <div>
-                <h2>Choose a video source</h2>
-                <p>Use a video file or a link supported by yt-dlp.</p>
+                <h2>Choose a video</h2>
+                <p>Use a local video file.</p>
               </div>
-            </div>
-            <div class="source-tabs" role="group" aria-label="Video source type">
-              <button id="local-source-tab" class="source-tab active" type="button" aria-pressed="true">Local file</button>
-              <button id="url-source-tab" class="source-tab" type="button" aria-pressed="false">Video URL</button>
             </div>
             <div id="local-source">
               <button id="choose-video" class="button button-secondary" type="button">
@@ -94,11 +90,6 @@
                 <video id="source-preview-video" muted loop playsinline preload="metadata"></video>
                 <span>Selected replacement preview</span>
               </div>
-            </div>
-            <div id="url-source" hidden>
-              <label class="sr-only" for="video-url">Public video page URL</label>
-              <input id="video-url" class="url-input" type="url" inputmode="url" placeholder="https://…" autocomplete="url" />
-              <p class="file-label">yt-dlp downloads one video. Only use sources you have permission to download.</p>
             </div>
             <p class="file-label">Fitted to 640×360 at 30 fps without cropping.</p>
             <label class="file-label" for="conversion-preset">Conversion speed / quality</label>
@@ -115,10 +106,6 @@
 
         <div id="install-step" class="install-row">
           <span class="step-number install-step-number">3</span>
-          <div class="safety-note">
-            <span class="safety-check" aria-hidden="true">✓</span>
-            <span>The selected Teams slot is backed up before replacement.</span>
-          </div>
           <div class="install-actions">
             <button id="convert-install" class="button button-primary" type="button" disabled>
               Convert &amp; install <span aria-hidden="true">→</span>
@@ -154,122 +141,11 @@
           >
             <div id="progress-fill" class="progress-fill"></div>
           </div>
-          <pre id="ffmpeg-log" class="ffmpeg-log" role="log" aria-label="yt-dlp and FFmpeg warnings and errors" hidden></pre>
+          <pre id="ffmpeg-log" class="ffmpeg-log" role="log" aria-label="FFmpeg warnings and errors" hidden></pre>
         </section>
       </section>
 
       </div>
-
-      <section id="live-view" class="live-view" role="tabpanel" aria-labelledby="live-tab" hidden style="display: none !important;">
-        <div class="live-heading">
-          <p class="eyebrow">LIVE CAMERA PREVIEW</p>
-          <h1>Bring your background<br />to <span>life.</span></h1>
-          <p class="intro-copy">Replace your webcam background with a local video, in real time.</p>
-        </div>
-        <section class="live-card" aria-label="Live background replacement preview">
-          <div class="live-preview">
-            <canvas id="live-canvas" aria-label="Live camera with background replacement preview"></canvas>
-            <div id="live-empty" class="live-empty">Select a background video and start the preview.</div>
-            <video id="live-camera" muted playsinline hidden></video>
-            <video id="live-background" muted loop playsinline hidden></video>
-          </div>
-          <div class="live-controls">
-            <div class="camera-control">
-              <label for="segmentation-model">Background removal model</label>
-              <select id="segmentation-model">
-                <option value="mediapipe">MediaPipe Selfie Segmenter</option>
-                <option value="pphumanseg">OpenCV Zoo PP-HumanSeg</option>
-                <option value="modnet">MODNet portrait matting</option>
-              </select>
-              <p id="model-help" class="file-label">Compare the same camera and background with each on-device model.</p>
-              <p id="model-benchmark-stats" class="file-label" role="status" aria-live="polite">Inference timing appears while the preview is running.</p>
-            </div>
-            <div class="camera-control">
-              <div class="camera-control-heading">
-                <label for="camera-select">Camera</label>
-                <button id="refresh-cameras" class="text-button" type="button">Refresh list</button>
-              </div>
-              <select id="camera-select">
-                <option value="">Default camera</option>
-              </select>
-              <p id="camera-list-help" class="file-label">Camera access is requested when you open this tab to list available cameras.</p>
-            </div>
-            <div>
-              <label for="background-video-input">Background video</label>
-              <input id="background-video-input" class="sr-only" type="file" accept="video/mp4,video/webm,video/quicktime" />
-              <label class="button button-secondary file-picker" for="background-video-input">Choose a video</label>
-              <p id="background-video-name" class="file-label">No background video selected</p>
-            </div>
-            <details class="live-adjustments">
-              <summary>Camera, background &amp; edge controls</summary>
-              <div class="adjustment-groups">
-                <section class="adjustment-group" aria-labelledby="camera-adjustments-heading">
-                  <h3 id="camera-adjustments-heading">Camera framing</h3>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="camera-zoom">Zoom</label><output id="camera-zoom-value" for="camera-zoom">1.0x</output></div>
-                    <input id="camera-zoom" type="range" min="100" max="300" step="10" value="100" />
-                  </div>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="camera-pan-x">Horizontal pan</label><output id="camera-pan-x-value" for="camera-pan-x">0</output></div>
-                    <input id="camera-pan-x" type="range" min="-100" max="100" step="5" value="0" />
-                  </div>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="camera-pan-y">Vertical pan</label><output id="camera-pan-y-value" for="camera-pan-y">0</output></div>
-                    <input id="camera-pan-y" type="range" min="-100" max="100" step="5" value="0" />
-                  </div>
-                </section>
-                <section class="adjustment-group" aria-labelledby="background-adjustments-heading">
-                  <h3 id="background-adjustments-heading">Background framing</h3>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="background-zoom">Zoom</label><output id="background-zoom-value" for="background-zoom">1.0x</output></div>
-                    <input id="background-zoom" type="range" min="50" max="200" step="5" value="100" />
-                  </div>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="background-pan-x">Horizontal pan</label><output id="background-pan-x-value" for="background-pan-x">0</output></div>
-                    <input id="background-pan-x" type="range" min="-100" max="100" step="5" value="0" />
-                  </div>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="background-pan-y">Vertical pan</label><output id="background-pan-y-value" for="background-pan-y">0</output></div>
-                    <input id="background-pan-y" type="range" min="-100" max="100" step="5" value="0" />
-                  </div>
-                </section>
-                <section class="adjustment-group" aria-labelledby="edge-adjustments-heading">
-                  <h3 id="edge-adjustments-heading">Background removal</h3>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="edge-cutoff">Edge cutoff</label><output id="edge-cutoff-value" for="edge-cutoff">18%</output></div>
-                    <input id="edge-cutoff" type="range" min="5" max="50" step="1" value="18" />
-                  </div>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="edge-softness">Edge softness</label><output id="edge-softness-value" for="edge-softness">1.0px</output></div>
-                    <input id="edge-softness" type="range" min="0" max="4" step="0.5" value="1" />
-                  </div>
-                  <div class="range-control">
-                    <div class="range-heading"><label for="mask-stability">Flicker reduction</label><output id="mask-stability-value" for="mask-stability">35%</output></div>
-                    <input id="mask-stability" type="range" min="0" max="80" step="5" value="35" />
-                  </div>
-                  <p class="adjustment-help">More flicker reduction steadies edges but can add a little motion lag.</p>
-                </section>
-              </div>
-            </details>
-            <label class="metrics-consent" for="metrics-consent">
-              <input id="metrics-consent" type="checkbox" />
-              <span>
-                I agree to let MediaPipe send usage and performance metrics when its model is selected. Camera frames remain on this device.
-              </span>
-            </label>
-            <a class="external-link" href="https://developers.google.com/edge/mediapipe/solutions/privacy">Read MediaPipe's privacy notice</a>
-            <div class="live-actions">
-              <button id="start-live-preview" class="button button-primary" type="button" disabled>Start preview</button>
-              <button id="stop-live-preview" class="button button-secondary" type="button" hidden>Stop preview</button>
-              <button id="start-virtual-camera" class="button button-primary" type="button" disabled>Start virtual camera</button>
-              <button id="stop-virtual-camera" class="button button-secondary" type="button" hidden>Stop virtual camera</button>
-            </div>
-          </div>
-        </section>
-        <p id="live-status" class="live-status" role="status" aria-live="polite">
-          Start the virtual camera, then select “Teams Backgrounds Virtual Camera” in your meeting app.
-        </p>
-      </section>
 
       <section id="status-view" class="status-view" role="tabpanel" aria-labelledby="status-tab" hidden>
         <div class="status-intro">
@@ -301,13 +177,6 @@
             </div>
           </div>
           <div class="system-item">
-            <span id="ytdlp-dot" class="status-dot" aria-hidden="true"></span>
-            <div>
-              <strong id="ytdlp-status">Checking yt-dlp…</strong>
-              <p id="ytdlp-detail"></p>
-            </div>
-          </div>
-          <div class="system-item">
             <span id="update-dot" class="status-dot" aria-hidden="true"></span>
             <div>
               <strong id="update-status">Checking for updates…</strong>
@@ -336,23 +205,16 @@
             <article class="library-item">
               <div>
                 <h3>FFmpeg 9.1</h3>
-                <p>Local video conversion and download support. LGPL shared build.</p>
+                <p>Local video conversion support. LGPL shared build.</p>
               </div>
               <a class="external-link" href="https://ffmpeg.org/">Project</a>
-            </article>
-            <article class="library-item">
-              <div>
-                <h3>yt-dlp 2026.12.12</h3>
-                <p>Downloads one video from a URL you provide. The Unlicense.</p>
-              </div>
-              <a class="external-link" href="https://github.com/yt-dlp/yt-dlp">Project</a>
             </article>
           </div>
         </section>
       </section>
 
       <footer>
-        <p>Conversion uses bundled tools locally. Downloaded videos and backups stay on this computer.</p>
+        <p>Conversion uses bundled tools locally. Selected video files stay on this computer.</p>
         <div class="support-callout">
           <span>Enjoying the app?</span>
           <a id="support-link" class="coffee-button" href="https://buymeacoffee.com/magiva">
