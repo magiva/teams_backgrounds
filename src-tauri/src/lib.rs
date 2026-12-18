@@ -27,6 +27,7 @@ const TEAMS_BACKGROUND_RELATIVE_PATH: &[&str] = &[
     "MSTeams",
     "Backgrounds",
 ];
+const H264_ENCODER_FALLBACK_ORDER: &[&str] = &["h264_nvenc", "h264_qsv", "h264_mf", "libopenh264"];
 const BUILT_IN_ANIMATED_SLOTS: &[&str] = &[
     "blueSparklesHolidayAnimated_v=0.1.mp4",
     "feelingDreamy2Animated_v=0.1.mp4",
@@ -784,10 +785,12 @@ fn run_ffmpeg_with_encoder(
         ConversionProgress {
             phase: "starting".to_string(),
             percent: None,
-            message: if encoder == "h264_nvenc" {
-                "Starting NVIDIA hardware encoding…".to_string()
-            } else {
-                "Starting Windows hardware encoding…".to_string()
+            message: match encoder {
+                "h264_nvenc" => "Starting NVIDIA hardware encoding…".to_string(),
+                "h264_qsv" => "Starting Intel Quick Sync encoding…".to_string(),
+                "h264_mf" => "Starting Windows hardware encoding…".to_string(),
+                "libopenh264" => "Starting software H.264 encoding…".to_string(),
+                _ => format!("Starting {encoder} encoding…"),
             },
             diagnostic: None,
         },
@@ -839,37 +842,39 @@ fn run_ffmpeg(
     preset: ConversionPreset,
 ) -> Result<(), String> {
     let settings = conversion_settings(preset);
-    match run_ffmpeg_with_encoder(
-        app,
-        ffmpeg_path,
-        source,
-        destination,
-        "h264_nvenc",
-        &settings,
-    ) {
-        Ok(()) => Ok(()),
-        Err(nvenc_error) => {
-            remove_temp_file(destination).map_err(|error| {
-                format!("{nvenc_error}\nCould not clean up the failed NVENC output: {error}")
-            })?;
+    let mut failures = Vec::new();
+    for &encoder in H264_ENCODER_FALLBACK_ORDER {
+        if let Err(error) =
+            run_ffmpeg_with_encoder(app, ffmpeg_path, source, destination, encoder, &settings)
+        {
+            failures.push(format!("[{encoder}] {error}"));
+            let _ = remove_temp_file(destination);
             emit_conversion_progress(
                 app,
                 ConversionProgress {
                     phase: "fallback".to_string(),
                     percent: None,
-                    message: "NVIDIA encoding is unavailable; trying the Windows encoder…"
-                        .to_string(),
+                    message: match encoder {
+                        "h264_nvenc" => "NVIDIA encoding is unavailable; trying Intel Quick Sync…",
+                        "h264_qsv" => "Intel Quick Sync is unavailable; trying Windows encoding…",
+                        "h264_mf" => {
+                            "Windows hardware encoding is unavailable; trying software encoding…"
+                        }
+                        "libopenh264" => "Software encoding was unable to finish.",
+                        _ => "Trying another H.264 encoder…",
+                    }
+                    .to_string(),
                     diagnostic: None,
                 },
             );
-            run_ffmpeg_with_encoder(app, ffmpeg_path, source, destination, "h264_mf", &settings)
-                .map_err(|fallback_error| {
-                    format!(
-                        "{nvenc_error}\nMedia Foundation fallback also failed:\n{fallback_error}"
-                    )
-                })
+            continue;
         }
+        return Ok(());
     }
+    Err(format!(
+        "All H.264 encoders failed.\n{}",
+        failures.join("\n")
+    ))
 }
 
 fn remove_temp_file(path: &Path) -> Result<(), String> {
@@ -1437,10 +1442,10 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        ConversionPreset, append_diagnostic, conversion_settings, copy_and_install_file_sync,
-        ffmpeg_progress_percent, parse_copy_compatible_stream, parse_timestamp_ms,
-        parse_yt_dlp_progress, unique_backup_path, uploaded_output_filename, validate_video_url,
-        version_is_newer,
+        ConversionPreset, H264_ENCODER_FALLBACK_ORDER, append_diagnostic, conversion_settings,
+        copy_and_install_file_sync, ffmpeg_progress_percent, parse_copy_compatible_stream,
+        parse_timestamp_ms, parse_yt_dlp_progress, unique_backup_path, uploaded_output_filename,
+        validate_video_url, version_is_newer,
     };
     use std::{
         fs,
@@ -1472,6 +1477,14 @@ mod tests {
         assert!(version_is_newer("0.2.0", "v0.3.0"));
         assert!(!version_is_newer("0.3.0", "v0.2.0"));
         assert!(!version_is_newer("0.2.0", "0.2.0"));
+    }
+
+    #[test]
+    fn h264_encoder_fallback_includes_hardware_and_software() {
+        assert_eq!(
+            H264_ENCODER_FALLBACK_ORDER,
+            &["h264_nvenc", "h264_qsv", "h264_mf", "libopenh264"]
+        );
     }
 
     #[test]

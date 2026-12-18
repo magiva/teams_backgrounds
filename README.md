@@ -10,8 +10,8 @@ The app bundles FFmpeg and yt-dlp, so you do not need to install or configure ei
 
 Download either package from [the latest release](https://github.com/magiva/teams_backgrounds/releases/latest):
 
-- **Windows installer** (`Teams.Backgrounds_0.2.3_x64-setup.exe`) installs the app and bundled tools.
-- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.3.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` and `yt-dlp` folders intact. It does not include the paused Live camera/virtual-camera feature.
+- **Windows installer** (`Teams.Backgrounds_0.2.4_x64-setup.exe`) installs the app and bundled tools.
+- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.4.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` and `yt-dlp` folders intact. It does not include the paused Live camera/virtual-camera feature.
 
 The app is for Windows 10 and later.
 
@@ -39,7 +39,7 @@ The copy-only option checks that a local `.mp4` is H.264 video in `yuv420p` at e
 
 All presets encode H.264 MP4 video with `yuv420p` at exactly 640×360 and 30 fps, with no audio. The source aspect ratio is preserved and unused space is padded to fit the 16:9 canvas. The bitrate is a target, not a guarantee of output file size or conversion time.
 
-The app tries NVIDIA NVENC hardware encoding first, then falls back to Windows Media Foundation. Hardware, source resolution, frame rate, duration, and the selected preset all affect conversion speed. The bundled FFmpeg build does not use GPL-only `libx264`.
+The app tries NVIDIA NVENC first, then Intel Quick Sync, Windows Media Foundation, and bundled OpenH264 software encoding. If a hardware encoder is unavailable or unsupported, conversion continues with the next encoder. Hardware, source resolution, frame rate, duration, and the selected preset all affect conversion speed. The bundled FFmpeg build does not use GPL-only `libx264`.
 
 ## Backups and restore
 
