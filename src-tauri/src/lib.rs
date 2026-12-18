@@ -997,6 +997,11 @@ fn read_yt_dlp_diagnostics(
     })
 }
 
+fn is_certificate_error(error: &str) -> bool {
+    let lower_error = error.to_ascii_lowercase();
+    lower_error.contains("certificate_verify_failed") || lower_error.contains("ssl certificate")
+}
+
 fn download_video(
     app: &AppHandle,
     yt_dlp_path: &Path,
@@ -1004,7 +1009,59 @@ fn download_video(
     url: &Url,
 ) -> Result<(PathBuf, PathBuf), String> {
     let directory = create_download_dir()?;
-    let result = (|| {
+    let normal_attempt = run_yt_dlp_attempt(app, yt_dlp_path, ffmpeg_path, &directory, url, &[]);
+    let result = match normal_attempt {
+        Ok(file_path) => Ok(file_path),
+        Err(normal_error) => {
+            if is_certificate_error(&normal_error) {
+                emit_conversion_progress(
+                    app,
+                    ConversionProgress {
+                        phase: "fallback".to_string(),
+                        percent: None,
+                        message:
+                            "Certificate verification failed; retrying the download without certificate checks…"
+                                .to_string(),
+                        diagnostic: None,
+                    },
+                );
+                run_yt_dlp_attempt(
+                    app,
+                    yt_dlp_path,
+                    ffmpeg_path,
+                    &directory,
+                    url,
+                    &["--no-check-certificates"],
+                )
+                .map_err(|fallback_error| {
+                    format!(
+                        "{normal_error}\nFallback without certificate checks also failed:\n{fallback_error}"
+                    )
+                })
+            } else {
+                Err(normal_error)
+            }
+        }
+    };
+
+    match result {
+        Ok(file_path) => Ok((file_path, directory)),
+        Err(error) => match remove_temp_dir(&directory) {
+            Ok(()) => Err(error),
+            Err(cleanup_error) => Err(format!("{error}\n{cleanup_error}")),
+        },
+    }
+}
+
+fn run_yt_dlp_attempt(
+    app: &AppHandle,
+    yt_dlp_path: &Path,
+    ffmpeg_path: &Path,
+    directory: &Path,
+    url: &Url,
+    extra_args: &[&str],
+) -> Result<PathBuf, String> {
+    (|| {
         let mut command = Command::new(yt_dlp_path);
         command
             .args([
@@ -1016,9 +1073,12 @@ fn download_video(
                 "download:__TEAMS_BG_PROGRESS__%(progress._percent)s|%(progress._speed_str)s|%(progress._eta_str)s",
                 "--ffmpeg-location",
             ])
-            .arg(ffmpeg_path)
-            .arg("--paths")
-            .arg(&directory)
+            .arg(ffmpeg_path);
+        command.arg("--paths").arg(directory);
+        if !extra_args.is_empty() {
+            command.args(extra_args);
+        }
+        command
             .args([
                 "-o",
                 "%(title).180B [%(id)s].%(ext)s",
@@ -1076,15 +1136,7 @@ fn download_video(
             ));
         }
         Ok(file_path)
-    })();
-
-    match result {
-        Ok(file_path) => Ok((file_path, directory)),
-        Err(error) => match remove_temp_dir(&directory) {
-            Ok(()) => Err(error),
-            Err(cleanup_error) => Err(format!("{error}\n{cleanup_error}")),
-        },
-    }
+    })()
 }
 
 fn convert_and_install_sync(
@@ -1456,9 +1508,9 @@ pub fn run() {
 mod tests {
     use super::{
         ConversionPreset, H264_ENCODER_FALLBACK_ORDER, append_diagnostic, conversion_settings,
-        copy_and_install_file_sync, ffmpeg_progress_percent, parse_copy_compatible_stream,
-        parse_timestamp_ms, parse_yt_dlp_progress, unique_backup_path, uploaded_output_filename,
-        validate_video_url, version_is_newer,
+        copy_and_install_file_sync, ffmpeg_progress_percent, is_certificate_error,
+        parse_copy_compatible_stream, parse_timestamp_ms, parse_yt_dlp_progress,
+        unique_backup_path, uploaded_output_filename, validate_video_url, version_is_newer,
     };
     use std::{
         fs,
@@ -1498,6 +1550,14 @@ mod tests {
             H264_ENCODER_FALLBACK_ORDER,
             &["h264_nvenc", "h264_qsv", "h264_mf", "libopenh264"]
         );
+    }
+
+    #[test]
+    fn certificate_error_is_detected_for_yt_dlp_fallback() {
+        assert!(is_certificate_error(
+            "SSL: CERTIFICATE_VERIFY_FAILED unable to get local issuer certificate"
+        ));
+        assert!(!is_certificate_error("Video unavailable"));
     }
 
     #[test]

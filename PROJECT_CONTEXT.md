@@ -12,7 +12,7 @@ Create a Windows desktop utility that accepts local video files or permitted vid
 - Keep the project isolated from any unrelated workspace or product.
 - The project is intended for a public GitHub repository under `magiva`; keep Git history and tagged releases so source and installed users can update intentionally.
 - FFmpeg must be contained with the app so an end user does not need to install it or configure `PATH`.
-- Local-file conversions use the uploaded filename; URL conversions use the downloaded title, both with an `.mp4` extension.
+- Local-file conversions and URL downloads are converted for the selected Teams slot; the source filename or downloaded title is not used as the Teams slot name.
 - Back up an existing same-named destination before replacing it. Surface failures instead of silently continuing.
 - Video files should remain local and should not be uploaded.
 - The user may supply a video page URL supported by bundled yt-dlp; remind them to download only content they have permission to use.
@@ -28,7 +28,7 @@ Expected Teams folder:
 %LOCALAPPDATA%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Backgrounds
 ```
 
-The app writes the converted MP4 into that folder using the upload's filename; it does not create substitute folders or search other Teams versions.
+The app writes the converted MP4 into the selected registered Teams slot filename; it does not create a new catalogue entry or substitute folder.
 
 Sources:
 

@@ -49,7 +49,6 @@ type UpdateStatus = {
 
 const chooseVideoButton = document.querySelector<HTMLButtonElement>("#choose-video")!;
 const selectedVideoLabel = document.querySelector<HTMLParagraphElement>("#selected-video")!;
-const outputFilenameLabel = document.querySelector<HTMLParagraphElement>("#output-filename")!;
 const installButton = document.querySelector<HTMLButtonElement>("#convert-install")!;
 const copyInstallButton = document.querySelector<HTMLButtonElement>("#copy-install")!;
 const copyCompatibilityStatus =
@@ -334,16 +333,6 @@ function setSourceMode(mode: "local" | "url") {
   urlSourceTab.classList.toggle("active", mode === "url");
   localSourceTab.setAttribute("aria-pressed", String(mode === "local"));
   urlSourceTab.setAttribute("aria-pressed", String(mode === "url"));
-  if (mode === "url") {
-    outputFilenameLabel.textContent =
-      selectedMp4Tile?.targetFilename ?? "Based on downloaded video title";
-  } else if (selectedVideo) {
-    outputFilenameLabel.textContent =
-      selectedMp4Tile?.targetFilename ??
-      `${(selectedVideo.split(/[\\/]/).pop() ?? selectedVideo).replace(/\.[^.]+$/, "")}.mp4`;
-  } else {
-    outputFilenameLabel.textContent = "—";
-  }
   resetProgress();
   resultMessage.hidden = true;
   updateInstallButton();
@@ -461,13 +450,6 @@ chooseVideoButton.addEventListener("click", async () => {
     selectedVideoLabel.textContent = path;
     selectedVideoLabel.title = path;
     setSourcePreview(path);
-    const uploadedFilename = path.split(/[\\/]/).pop() ?? path;
-    const extensionStart = uploadedFilename.lastIndexOf(".");
-    const outputStem = extensionStart > 0
-      ? uploadedFilename.slice(0, extensionStart)
-      : uploadedFilename;
-    outputFilenameLabel.textContent =
-      selectedMp4Tile?.targetFilename ?? `${outputStem}.mp4`;
     resetProgress();
     resultMessage.hidden = true;
     updateInstallButton();
@@ -542,15 +524,9 @@ function selectMp4Tile(entry: Mp4CatalogueEntry) {
   for (const tile of mp4TileGrid.querySelectorAll<HTMLButtonElement>(".mp4-tile")) {
     tile.classList.toggle("selected", tile.dataset.filename === entry.targetFilename);
   }
-  outputFilenameLabel.textContent =
-    selectedMp4Tile?.targetFilename ?? (
-      selectedVideo
-        ? `${(selectedVideo.split(/[\\/]/).pop() ?? "background").replace(/\.[^.]+$/, "")}.mp4`
-        : "—"
-    );
   mp4CatalogueStatus.textContent = selectedMp4Tile
-    ? `Replacement target: ${selectedMp4Tile.targetFilename}`
-    : "No MP4 tile selected.";
+    ? `Selected: ${selectedMp4Tile.name}`
+    : "No Teams slot selected.";
   updateInstallButton();
 }
 convertTab.addEventListener("click", () => setAppTab("convert"));

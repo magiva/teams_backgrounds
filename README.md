@@ -27,7 +27,7 @@ The app is for Windows 10 and later.
 
 The app deliberately replaces an existing registered animated slot instead of inventing a new catalogue entry. Teams must already have downloaded the slot and its MP4 file. The six supported built-in slots are Blue Sparkles Holiday, Feeling Dreamy 2, 4, 5 and 7, and Holiday Lights.
 
-The copy-only option checks that a local `.mp4` is H.264 video in `yuv420p` at exactly 640×360 and 30 fps, and that FFmpeg can decode its first frame. Audio streams are allowed and remain unchanged. If those checks pass, the app copies the file unchanged; it does not re-encode or check every frame. Teams' MP4 support is undocumented, so this is a compatibility check, not a guarantee. Other formats or dimensions should use **Convert & install**. The app saves the MP4 using the video's filename (or downloaded title). If that filename already exists in the Teams folder, the original is backed up before replacement.
+The copy-only option checks that a local `.mp4` is H.264 video in `yuv420p` at exactly 640×360 and 30 fps, and that FFmpeg can decode its first frame. Audio streams are allowed and remain unchanged. If those checks pass, the app copies the file unchanged into the selected Teams slot; it does not re-encode or check every frame. Teams' MP4 support is undocumented, so this is a compatibility check, not a guarantee. Other formats or dimensions should use **Convert & install**.
 
 ### Conversion presets
 
