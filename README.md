@@ -10,8 +10,8 @@ The app bundles FFmpeg, so you do not need to install or configure it for conver
 
 Download either package from [the latest release](https://github.com/magiva/teams_backgrounds/releases/latest):
 
-- **Windows installer** (`Teams.Backgrounds_0.2.5_x64-setup.exe`) installs the app and bundled tools.
-- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.5.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` folder intact.
+- **Windows installer** (`Teams.Backgrounds_0.2.6_x64-setup.exe`) installs the app and bundled FFmpeg.
+- **Portable ZIP** (`Teams-Backgrounds-Portable-v0.2.6.zip`) runs without an installer or administrator access when extracted with the included `ffmpeg` folder intact.
 
 The app is for Windows 10 and later.
 
