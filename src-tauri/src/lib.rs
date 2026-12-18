@@ -999,7 +999,10 @@ fn read_yt_dlp_diagnostics(
 
 fn is_certificate_error(error: &str) -> bool {
     let lower_error = error.to_ascii_lowercase();
-    lower_error.contains("certificate_verify_failed") || lower_error.contains("ssl certificate")
+    lower_error.contains("certificate_verify_failed")
+        || lower_error.contains("certificate verify failed")
+        || lower_error.contains("unable to get local issuer certificate")
+        || lower_error.contains("ssl certificate")
 }
 
 fn download_video(
@@ -1556,6 +1559,9 @@ mod tests {
     fn certificate_error_is_detected_for_yt_dlp_fallback() {
         assert!(is_certificate_error(
             "SSL: CERTIFICATE_VERIFY_FAILED unable to get local issuer certificate"
+        ));
+        assert!(is_certificate_error(
+            "certificate verify failed: unable to get local issuer certificate"
         ));
         assert!(!is_certificate_error("Video unavailable"));
     }
